@@ -74,6 +74,24 @@ function TiltCard({ children, className = "" }) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Dashboard overview stat                                              */
+/* ------------------------------------------------------------------ */
+function OverviewStat({ label, value, color, icon }) {
+    return (
+        <div className="rounded-xl border border-white/10 bg-slate-950/50 p-5 transition hover:border-indigo-400/30">
+            <div className="flex items-center justify-between gap-3">
+                <span className="text-sm text-slate-400">{label}</span>
+                <span className={`text-xl ${color}`}>{icon}</span>
+            </div>
+
+            <p className="mt-4 text-3xl font-bold tabular-nums">
+                {value}
+            </p>
+        </div>
+    );
+}
+
+/* ------------------------------------------------------------------ */
 /* Pull request helpers                                                 */
 /* ------------------------------------------------------------------ */
 const statusStyles = {
@@ -104,6 +122,255 @@ function PullRequestStat({ label, value, color, icon }) {
     );
 }
 
+function IssueAnalyticsOverview({ analytics, loading, error }) {
+    if (loading) {
+        return (
+            <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-6">
+                <p className="text-sm text-gray-400">
+                    Loading issue analytics...
+                </p>
+            </section>
+        );
+    }
+
+    if (error) {
+        return (
+            <section className="rounded-2xl border border-red-400/20 bg-red-400/5 p-6">
+                <p className="text-sm text-red-300">{error}</p>
+            </section>
+        );
+    }
+
+    if (!analytics) return null;
+
+    const stats = [
+        { label: "Total Issues", value: analytics.totalIssues },
+        { label: "Open Issues", value: analytics.openIssues },
+        { label: "Closed Issues", value: analytics.closedIssues },
+        { label: "Unassigned", value: analytics.unassignedIssues },
+    ];
+
+    const openPercentage = analytics.totalIssues
+        ? (analytics.openIssues / analytics.totalIssues) * 100
+        : 0;
+
+    return (
+        <section className="space-y-5">
+            <div>
+                <h2 className="text-xl font-semibold text-white">
+                    Issue Analytics
+                </h2>
+                <p className="mt-1 text-sm text-gray-400">
+                    Issue status and distribution across connected repositories.
+                </p>
+            </div>
+
+            {analytics.failedCount > 0 && (
+                <p className="rounded-xl border border-yellow-400/20 bg-yellow-400/5 p-3 text-sm text-yellow-300">
+                    Analytics could not be loaded for{" "}
+                    {analytics.failedCount} repository/repositories.
+                </p>
+            )}
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                {stats.map((stat) => (
+                    <div
+                        key={stat.label}
+                        className="rounded-2xl border border-white/10 bg-white/[0.03] p-5"
+                    >
+                        <p className="text-sm text-gray-400">{stat.label}</p>
+                        <p className="mt-3 text-3xl font-semibold text-white">
+                            {stat.value ?? 0}
+                        </p>
+                    </div>
+                ))}
+            </div>
+
+            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
+                <h3 className="font-semibold text-white">Issue Status</h3>
+
+                <div className="mt-4 flex h-3 overflow-hidden rounded-full bg-white/10">
+                    <div
+                        className="bg-lime-400"
+                        style={{ width: `${openPercentage}%` }}
+                    />
+                    <div className="flex-1 bg-cyan-400" />
+                </div>
+
+                <div className="mt-3 flex flex-wrap gap-5 text-sm text-gray-400">
+                    <span>Open: {analytics.openIssues}</span>
+                    <span>Closed: {analytics.closedIssues}</span>
+                </div>
+            </div>
+
+            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
+                <h3 className="font-semibold text-white">
+                    Repository Breakdown
+                </h3>
+
+                {analytics.repositoryBreakdown?.length ? (
+                    <div className="mt-4 space-y-3">
+                        {analytics.repositoryBreakdown.map((repo) => (
+                            <div
+                                key={repo.repositoryId}
+                                className="rounded-xl border border-white/10 p-4"
+                            >
+                                <p className="font-medium text-white">
+                                    {repo.repositoryName}
+                                </p>
+                                <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-sm text-gray-400">
+                                    <span>Total: {repo.totalIssues}</span>
+                                    <span>Open: {repo.openIssues}</span>
+                                    <span>Closed: {repo.closedIssues}</span>
+                                    <span>Unassigned: {repo.unassignedIssues}</span>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                ) : (
+                    <p className="mt-3 text-sm text-gray-400">
+                        No repository issue data available.
+                    </p>
+                )}
+            </div>
+
+            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
+                <h3 className="font-semibold text-white">Top Issue Labels</h3>
+
+                {analytics.labelDistribution?.length ? (
+                    <div className="mt-4 flex flex-wrap gap-2">
+                        {analytics.labelDistribution.map((label) => (
+                            <span
+                                key={label.name}
+                                className="rounded-full border border-lime-400/20 bg-lime-400/10 px-3 py-1 text-sm text-lime-300"
+                            >
+                                {label.name} ({label.count})
+                            </span>
+                        ))}
+                    </div>
+                ) : (
+                    <p className="mt-3 text-sm text-gray-400">
+                        No issue labels found.
+                    </p>
+                )}
+            </div>
+        </section>
+    );
+}
+function PRAnalyticsOverview({ analytics, stats }) {
+    const statusItems = [
+        { label: "Open", value: stats.open, color: "bg-emerald-400" },
+        { label: "Merged", value: stats.merged, color: "bg-violet-400" },
+        { label: "Closed", value: stats.closed, color: "bg-rose-400" },
+    ];
+
+    return (
+        <section className="mt-12 space-y-5">
+            <div>
+                <h3 className="text-xl font-semibold text-white">
+                    PR Analytics
+                </h3>
+                <p className="mt-1 text-sm text-slate-400">
+                    Understand pull request distribution and merge activity.
+                </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                {[
+                    { label: "Draft PRs", value: analytics.draft },
+                    { label: "Non-Draft PRs", value: analytics.nonDraft },
+                    { label: "Merge Rate", value: `${analytics.mergeRate}%` },
+                    {
+                        label: "Repositories with PRs",
+                        value: analytics.repositories.length,
+                    },
+                ].map((item) => (
+                    <div
+                        key={item.label}
+                        className="rounded-2xl border border-white/10 bg-slate-900/60 p-5"
+                    >
+                        <p className="text-sm text-slate-400">{item.label}</p>
+                        <p className="mt-3 text-3xl font-semibold text-white">
+                            {item.value}
+                        </p>
+                    </div>
+                ))}
+            </div>
+
+            <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-5">
+                <h4 className="font-semibold text-white">
+                    PR Status Distribution
+                </h4>
+
+                <div className="mt-5 flex h-3 overflow-hidden rounded-full bg-white/10">
+                    {statusItems.map((item) => (
+                        <div
+                            key={item.label}
+                            className={item.color}
+                            style={{
+                                width: `${stats.total
+                                        ? (item.value / stats.total) * 100
+                                        : 0
+                                    }%`,
+                            }}
+                        />
+                    ))}
+                </div>
+
+                <div className="mt-4 flex flex-wrap gap-5">
+                    {statusItems.map((item) => (
+                        <div
+                            key={item.label}
+                            className="flex items-center gap-2 text-sm text-slate-400"
+                        >
+                            <span
+                                className={`h-2.5 w-2.5 rounded-full ${item.color}`}
+                            />
+                            {item.label}: {item.value}
+                        </div>
+                    ))}
+                </div>
+            </div>
+
+            <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-5">
+                <h4 className="font-semibold text-white">
+                    Repository-wise PR Breakdown
+                </h4>
+
+                {analytics.repositories.length === 0 ? (
+                    <p className="mt-4 text-sm text-slate-400">
+                        No pull requests found across connected repositories.
+                    </p>
+                ) : (
+                    <div className="mt-4 space-y-3">
+                        {analytics.repositories.map((repository) => (
+                            <div
+                                key={repository.repositoryId}
+                                className="rounded-xl border border-white/10 p-4"
+                            >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <p className="font-medium text-white">
+                                        {repository.repositoryName}
+                                    </p>
+                                    <span className="text-sm text-indigo-300">
+                                        {repository.total} PRs
+                                    </span>
+                                </div>
+
+                                <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm text-slate-400">
+                                    <span>Open: {repository.open}</span>
+                                    <span>Merged: {repository.merged}</span>
+                                    <span>Closed: {repository.closed}</span>
+                                    <span>Draft: {repository.draft}</span>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </div>
+        </section>
+    );
+}
 /* ------------------------------------------------------------------ */
 /* Pull request dashboard                                               */
 /* ------------------------------------------------------------------ */
@@ -242,11 +509,10 @@ function PullRequestOverview({
                                 {recentPullRequests.map((pr, index) => (
                                     <div
                                         key={`${pr.repositoryId}-${pr.number}`}
-                                        className={`flex flex-wrap items-center justify-between gap-4 p-5 transition hover:bg-white/[0.03] ${
-                                            index !== recentPullRequests.length - 1
-                                                ? "border-b border-white/10"
-                                                : ""
-                                        }`}
+                                        className={`flex flex-wrap items-center justify-between gap-4 p-5 transition hover:bg-white/[0.03] ${index !== recentPullRequests.length - 1
+                                            ? "border-b border-white/10"
+                                            : ""
+                                            }`}
                                     >
                                         <div className="min-w-0 flex-1">
                                             <a
@@ -275,10 +541,9 @@ function PullRequestOverview({
                                                 </span>
                                             )}
                                             <span
-                                                className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
-                                                    statusStyles[pr.state] ||
+                                                className={`rounded-full border px-2.5 py-1 text-xs font-medium ${statusStyles[pr.state] ||
                                                     "border-slate-600 bg-slate-800 text-slate-300"
-                                                }`}
+                                                    }`}
                                             >
                                                 {pr.state}
                                             </span>
@@ -352,81 +617,200 @@ function Dashboard() {
     const name = user?.displayName || "Developer";
     const initial = name.trim().charAt(0).toUpperCase();
 
+    const [workspaces, setWorkspaces] = useState([]);
+    const [selectedWorkspaceId, setSelectedWorkspaceId] = useState("");
+    const [loadingWorkspaces, setLoadingWorkspaces] = useState(true);
+    const [workspaceError, setWorkspaceError] = useState("");
+
+    const [overview, setOverview] = useState(null);
+    const [loadingOverview, setLoadingOverview] = useState(false);
+    const [overviewError, setOverviewError] = useState("");
+
     const [pullRequests, setPullRequests] = useState([]);
     const [loadingPullRequests, setLoadingPullRequests] = useState(true);
     const [pullRequestError, setPullRequestError] = useState("");
     const [partialErrors, setPartialErrors] = useState(0);
+    const [issueAnalytics, setIssueAnalytics] = useState(null);
+    const [loadingIssueAnalytics, setLoadingIssueAnalytics] = useState(true);
+    const [issueAnalyticsError, setIssueAnalyticsError] = useState("");
     const [hasRepositories, setHasRepositories] = useState(false);
 
+    // Load all workspaces available to the current user.
     useEffect(() => {
         let cancelled = false;
 
-        const loadDashboardPullRequests = async () => {
-            setLoadingPullRequests(true);
-            setPullRequestError("");
+        const loadWorkspaces = async () => {
+            setLoadingWorkspaces(true);
+            setWorkspaceError("");
 
             try {
-                // Retrieve the user's personal workspace.
-                const workspaceResponse = await fetch(
-                    "/api/github/workspace/personal",
-                    { credentials: "include" }
-                );
+                const response = await fetch("/api/github/workspaces", {
+                    credentials: "include",
+                });
 
-                const workspaceData = await workspaceResponse.json();
+                const data = await response.json();
 
-                if (!workspaceResponse.ok || !workspaceData.success) {
+                if (!response.ok || !data.success) {
                     throw new Error(
-                        workspaceData.message || "Unable to load your workspace."
+                        data.message || "Unable to load your workspaces."
                     );
                 }
 
-                const workspaceId = workspaceData.workspace.id;
+                if (cancelled) return;
 
-                // Retrieve repositories connected to the personal workspace.
-                const repositoriesResponse = await fetch(
-                    `/api/github/workspaces/${workspaceId}/repositories`,
+                const availableWorkspaces = data.workspaces || [];
+
+                setWorkspaces(availableWorkspaces);
+
+                const defaultWorkspace =
+                    availableWorkspaces.find(
+                        (workspace) => workspace.type === "PERSONAL"
+                    ) || availableWorkspaces[0];
+
+                setSelectedWorkspaceId(defaultWorkspace?.id || "");
+            } catch (error) {
+                if (!cancelled) {
+                    setWorkspaceError(
+                        error.message || "Unable to load your workspaces."
+                    );
+                }
+            } finally {
+                if (!cancelled) {
+                    setLoadingWorkspaces(false);
+                }
+            }
+        };
+
+        loadWorkspaces();
+
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    // Load analytics and pull requests for the selected workspace.
+    // Load analytics and pull requests for the selected workspace.
+    useEffect(() => {
+        if (!selectedWorkspaceId) return;
+
+        let cancelled = false;
+
+        const loadOverview = async () => {
+            setLoadingOverview(true);
+            setOverview(null);
+            setOverviewError("");
+
+            try {
+                const response = await fetch(
+                    `/api/github/workspaces/${selectedWorkspaceId}/dashboard/overview`,
                     { credentials: "include" }
                 );
 
-                const repositoriesData = await repositoriesResponse.json();
+                const data = await response.json();
 
-                if (!repositoriesResponse.ok || !repositoriesData.success) {
+                if (!response.ok || !data.success) {
                     throw new Error(
-                        repositoriesData.message ||
-                            "Unable to load connected repositories."
+                        data.message || "Unable to load dashboard analytics."
                     );
                 }
 
-                const repositories = repositoriesData.repositories || [];
+                if (!cancelled) {
+                    setOverview(data.overview);
+                }
+            } catch (error) {
+                if (!cancelled) {
+                    setOverview(null);
+                    setOverviewError(
+                        error.message || "Unable to load dashboard analytics."
+                    );
+                }
+            } finally {
+                if (!cancelled) {
+                    setLoadingOverview(false);
+                }
+            }
+        };
+        const loadIssueAnalytics = async () => {
+            setLoadingIssueAnalytics(true);
+            setIssueAnalytics(null);
+            setIssueAnalyticsError("");
+
+            try {
+                const response = await fetch(
+                    `/api/github/workspaces/${selectedWorkspaceId}/dashboard/issues`,
+                    { credentials: "include" }
+                );
+
+                const data = await response.json();
+
+                if (!response.ok || !data.success) {
+                    throw new Error(
+                        data.message || "Unable to load issue analytics."
+                    );
+                }
+
+                if (!cancelled) {
+                    setIssueAnalytics(data.analytics);
+                }
+            } catch (error) {
+                if (!cancelled) {
+                    setIssueAnalyticsError(
+                        error.message || "Unable to load issue analytics."
+                    );
+                }
+            } finally {
+                if (!cancelled) {
+                    setLoadingIssueAnalytics(false);
+                }
+            }
+        };
+
+        const loadPullRequests = async () => {
+            setLoadingPullRequests(true);
+            setPullRequestError("");
+            setPullRequests([]);
+            setPartialErrors(0);
+            setHasRepositories(false);
+
+            try {
+                const response = await fetch(
+                    `/api/github/workspaces/${selectedWorkspaceId}/repositories`,
+                    { credentials: "include" }
+                );
+
+                const data = await response.json();
+
+                if (!response.ok || !data.success) {
+                    throw new Error(
+                        data.message || "Unable to load connected repositories."
+                    );
+                }
+
+                const repositories = data.repositories || [];
 
                 if (cancelled) return;
 
                 setHasRepositories(repositories.length > 0);
 
-                if (repositories.length === 0) {
-                    setPullRequests([]);
-                    setPartialErrors(0);
-                    return;
-                }
+                if (repositories.length === 0) return;
 
-                // Fetch pull requests from all connected repositories.
                 const results = await Promise.allSettled(
                     repositories.map(async (repository) => {
-                        const response = await fetch(
+                        const prResponse = await fetch(
                             `/api/github/repositories/${repository.id}/pull-requests`,
                             { credentials: "include" }
                         );
 
-                        const data = await response.json();
+                        const prData = await prResponse.json();
 
-                        if (!response.ok || !data.success) {
+                        if (!prResponse.ok || !prData.success) {
                             throw new Error(
-                                data.message ||
-                                    `Unable to load PRs for ${repository.fullName}.`
+                                prData.message ||
+                                `Unable to load PRs for ${repository.fullName}.`
                             );
                         }
 
-                        return (data.pullRequests || []).map((pr) => ({
+                        return (prData.pullRequests || []).map((pr) => ({
                             ...pr,
                             repositoryId: repository.id,
                             repositoryName: repository.fullName,
@@ -449,7 +833,7 @@ function Dashboard() {
             } catch (error) {
                 if (!cancelled) {
                     setPullRequestError(
-                        error.message || "Something went wrong while loading pull requests."
+                        error.message || "Unable to load pull requests."
                     );
                 }
             } finally {
@@ -459,12 +843,14 @@ function Dashboard() {
             }
         };
 
-        loadDashboardPullRequests();
+        loadOverview();
+        loadPullRequests();
+        loadIssueAnalytics();
 
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [selectedWorkspaceId]);
 
     const stats = useMemo(() => {
         return pullRequests.reduce(
@@ -479,6 +865,52 @@ function Dashboard() {
             },
             { total: 0, open: 0, merged: 0, closed: 0 }
         );
+    }, [pullRequests]);
+    const prAnalytics = useMemo(() => {
+        const draft = pullRequests.filter((pr) => pr.isDraft).length;
+        const merged = pullRequests.filter(
+            (pr) => pr.state === "MERGED"
+        ).length;
+
+        const completed = pullRequests.filter(
+            (pr) => pr.state === "MERGED" || pr.state === "CLOSED"
+        ).length;
+
+        const repositories = Object.values(
+            pullRequests.reduce((result, pr) => {
+                if (!result[pr.repositoryId]) {
+                    result[pr.repositoryId] = {
+                        repositoryId: pr.repositoryId,
+                        repositoryName: pr.repositoryName,
+                        total: 0,
+                        open: 0,
+                        merged: 0,
+                        closed: 0,
+                        draft: 0,
+                    };
+                }
+
+                const repository = result[pr.repositoryId];
+
+                repository.total += 1;
+
+                if (pr.state === "OPEN") repository.open += 1;
+                if (pr.state === "MERGED") repository.merged += 1;
+                if (pr.state === "CLOSED") repository.closed += 1;
+                if (pr.isDraft) repository.draft += 1;
+
+                return result;
+            }, {})
+        ).sort((a, b) => b.total - a.total);
+
+        return {
+            draft,
+            nonDraft: pullRequests.length - draft,
+            mergeRate: completed
+                ? Math.round((merged / completed) * 100)
+                : 0,
+            repositories,
+        };
     }, [pullRequests]);
 
     return (
@@ -607,6 +1039,52 @@ function Dashboard() {
                             issues, and pull requests in one place.
                         </p>
 
+                        {/* Workspace selector */}
+                        <div className="dc-rise mt-6 max-w-md" style={{ animationDelay: "0.4s" }}>
+                            <label
+                                htmlFor="dashboard-workspace"
+                                className="mb-2 block text-sm font-medium text-slate-300"
+                            >
+                                Active workspace
+                            </label>
+
+                            <select
+                                id="dashboard-workspace"
+                                value={selectedWorkspaceId}
+                                onChange={(event) =>
+                                    setSelectedWorkspaceId(event.target.value)
+                                }
+                                disabled={loadingWorkspaces || workspaces.length === 0}
+                                className="w-full rounded-xl border border-slate-700 bg-slate-900/80 px-4 py-3 text-sm text-white outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                                {loadingWorkspaces ? (
+                                    <option value="">Loading workspaces...</option>
+                                ) : workspaces.length === 0 ? (
+                                    <option value="">No workspaces available</option>
+                                ) : (
+                                    workspaces.map((workspace) => (
+                                        <option
+                                            key={workspace.id}
+                                            value={workspace.id}
+                                            className="bg-slate-900"
+                                        >
+                                            {workspace.name} (
+                                            {workspace.type === "PERSONAL"
+                                                ? "Personal"
+                                                : workspace.role || "Team"}
+                                            )
+                                        </option>
+                                    ))
+                                )}
+                            </select>
+
+                            {workspaceError && (
+                                <p className="mt-2 text-sm text-rose-300">
+                                    {workspaceError}
+                                </p>
+                            )}
+                        </div>
+
                         <div
                             className="dc-rise mt-8 flex flex-wrap gap-3"
                             style={{ animationDelay: "0.45s" }}
@@ -667,12 +1145,90 @@ function Dashboard() {
                     </div>
                 </section>
 
+                {/* Dashboard overview */}
+                <section className="mt-16">
+                    <div className="mb-6">
+                        <p className="text-sm font-medium text-indigo-400">
+                            Workspace analytics
+                        </p>
+                        <h3 className="mt-1 text-2xl font-bold">
+                            Dashboard Overview
+                        </h3>
+                        <p className="mt-1 text-sm text-slate-400">
+                            A summary of repositories and collaboration activity
+                            in your selected workspace.
+                        </p>
+                    </div>
+
+                    {loadingOverview || loadingWorkspaces ? (
+                        <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-10 text-center">
+                            <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-indigo-400/20 border-t-indigo-400" />
+                            <p className="mt-4 text-sm text-slate-400">
+                                Loading workspace analytics...
+                            </p>
+                        </div>
+                    ) : workspaceError || overviewError ? (
+                        <div className="rounded-2xl border border-rose-500/20 bg-rose-500/5 p-6">
+                            <p className="font-medium text-rose-300">
+                                Unable to load dashboard overview
+                            </p>
+                            <p className="mt-2 text-sm text-slate-400">
+                                {workspaceError || overviewError}
+                            </p>
+                        </div>
+                    ) : !selectedWorkspaceId ? (
+                        <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-8 text-center">
+                            <p className="font-medium text-slate-300">
+                                No workspace available
+                            </p>
+                            <p className="mt-2 text-sm text-slate-400">
+                                Create or join a workspace to view its analytics.
+                            </p>
+                        </div>
+                    ) : overview ? (
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                            <OverviewStat
+                                label="Total Repositories"
+                                value={overview.totalRepositories}
+                                color="text-indigo-300"
+                                icon="▤"
+                            />
+                            <OverviewStat
+                                label="Open Issues"
+                                value={overview.openIssues}
+                                color="text-emerald-300"
+                                icon="○"
+                            />
+                            <OverviewStat
+                                label="Open Pull Requests"
+                                value={overview.openPullRequests}
+                                color="text-violet-300"
+                                icon="↗"
+                            />
+                            <OverviewStat
+                                label="Contributors"
+                                value={overview.totalContributors}
+                                color="text-sky-300"
+                                icon="♙"
+                            />
+                        </div>
+                    ) : null}
+                </section>
+                <IssueAnalyticsOverview
+                    analytics={issueAnalytics}
+                    loading={loadingIssueAnalytics || loadingWorkspaces}
+                    error={issueAnalyticsError || workspaceError}
+                />
+                <PRAnalyticsOverview
+                    analytics={prAnalytics}
+                    stats={stats}
+                />
                 {/* Pull request overview */}
                 <PullRequestOverview
                     pullRequests={pullRequests}
                     stats={stats}
-                    loading={loadingPullRequests}
-                    error={pullRequestError}
+                    loading={loadingPullRequests || loadingWorkspaces}
+                    error={pullRequestError || workspaceError}
                     partialErrors={partialErrors}
                     hasRepositories={hasRepositories}
                 />

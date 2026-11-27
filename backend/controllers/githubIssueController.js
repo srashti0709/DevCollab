@@ -376,3 +376,164 @@ export const fetchIssueTimeline = async (req, res) => {
         });
     }
 };
+
+export const fetchWorkspaceIssueAnalytics = async (req, res) => {
+    try {
+        const { workspaceId } = req.params;
+
+        // Get repositories connected to this workspace.
+        const connections = await prisma.workspaceRepository.findMany({
+            where: { workspaceId },
+            select: {
+                repository: {
+                    select: {
+                        id: true,
+                        fullName: true,
+                        installation: {
+                            select: {
+                                githubInstallationId: true,
+                            },
+                        },
+                    },
+                },
+            },
+        });
+
+        const repositoryResults = await Promise.all(
+            connections.map(async ({ repository }) => {
+                try {
+                    const [owner, repo] = repository.fullName.split("/");
+
+                    if (!owner || !repo) {
+                        throw new Error("Invalid repository information.");
+                    }
+
+                    const octokit = createGitHubInstallationOctokit(
+                        repository.installation.githubInstallationId.toString()
+                    );
+
+                    const issues = [];
+                    let page = 1;
+
+                    // Fetch all issues, excluding pull requests.
+                    while (true) {
+                        const { data } = await octokit.rest.issues.listForRepo({
+                            owner,
+                            repo,
+                            state: "all",
+                            per_page: 100,
+                            page,
+                        });
+
+                        issues.push(
+                            ...data.filter((issue) => !issue.pull_request)
+                        );
+
+                        if (data.length < 100) break;
+
+                        page++;
+                    }
+
+                    const openCount = issues.filter(
+                        (issue) => issue.state === "open"
+                    ).length;
+
+                    const closedCount = issues.filter(
+                        (issue) => issue.state === "closed"
+                    ).length;
+
+                    const unassignedCount = issues.filter(
+                        (issue) => !issue.assignees?.length
+                    ).length;
+
+                    return {
+                        success: true,
+                        repositoryId: repository.id,
+                        repositoryName: repository.fullName,
+                        totalIssues: issues.length,
+                        openIssues: openCount,
+                        closedIssues: closedCount,
+                        unassignedIssues: unassignedCount,
+                        issues,
+                    };
+                } catch (error) {
+                    return {
+                        success: false,
+                        repositoryId: repository.id,
+                        repositoryName: repository.fullName,
+                        message: error.message,
+                    };
+                }
+            })
+        );
+
+        const successfulRepositories = repositoryResults.filter(
+            (result) => result.success
+        );
+
+        const failedRepositories = repositoryResults
+            .filter((result) => !result.success)
+            .map((result) => ({
+                repositoryId: result.repositoryId,
+                repositoryName: result.repositoryName,
+                message: result.message,
+            }));
+
+        const allIssues = successfulRepositories.flatMap(
+            (repository) => repository.issues
+        );
+
+        const labelCounts = {};
+
+        allIssues.forEach((issue) => {
+            (issue.labels || []).forEach((label) => {
+                const labelName =
+                    typeof label === "string" ? label : label.name;
+
+                if (labelName) {
+                    labelCounts[labelName] =
+                        (labelCounts[labelName] || 0) + 1;
+                }
+            });
+        });
+
+        return res.status(200).json({
+            success: true,
+            analytics: {
+                totalRepositories: repositoryResults.length,
+                successfullyFetched: successfulRepositories.length,
+                failedCount: failedRepositories.length,
+                totalIssues: allIssues.length,
+                openIssues: allIssues.filter(
+                    (issue) => issue.state === "open"
+                ).length,
+                closedIssues: allIssues.filter(
+                    (issue) => issue.state === "closed"
+                ).length,
+                unassignedIssues: allIssues.filter(
+                    (issue) => !issue.assignees?.length
+                ).length,
+                labelDistribution: Object.entries(labelCounts)
+                    .map(([label, count]) => ({ label, count }))
+                    .sort((a, b) => b.count - a.count)
+                    .slice(0, 10),
+                repositoryBreakdown: successfulRepositories.map((repository) => ({
+                    repositoryId: repository.repositoryId,
+                    repositoryName: repository.repositoryName,
+                    totalIssues: repository.totalIssues,
+                    openIssues: repository.openIssues,
+                    closedIssues: repository.closedIssues,
+                    unassignedIssues: repository.unassignedIssues,
+                })),
+                failedRepositories,
+            },
+        });
+    } catch (error) {
+        console.error("Fetching workspace issue analytics failed:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to fetch workspace issue analytics.",
+        });
+    }
+};

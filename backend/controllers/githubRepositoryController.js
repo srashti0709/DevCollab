@@ -25,6 +25,63 @@ export const getPersonalWorkspace = async (req, res) => {
         });
     }
 };
+export const fetchUserWorkspaces = async (req, res) => {
+    try {
+        await ensurePersonalWorkspace(req.userId);
+
+        const workspaces = await prisma.workspace.findMany({
+            where: {
+                OR: [
+                    { createdBy: req.userId },
+                    {
+                        members: {
+                            some: { userId: req.userId },
+                        },
+                    },
+                ],
+            },
+            select: {
+                id: true,
+                name: true,
+                slug: true,
+                type: true,
+                createdBy: true,
+                members: {
+                    where: {
+                        userId: req.userId,
+                    },
+                    select: {
+                        role: true,
+                    },
+                },
+            },
+            orderBy: {
+                createdAt: "asc",
+            },
+        });
+
+        return res.status(200).json({
+            success: true,
+            workspaces: workspaces.map((workspace) => ({
+                id: workspace.id,
+                name: workspace.name,
+                slug: workspace.slug,
+                type: workspace.type,
+                role:
+                    workspace.createdBy === req.userId
+                        ? "OWNER"
+                        : workspace.members[0]?.role || "MEMBER",
+            })),
+        });
+    } catch (error) {
+        console.error("Fetching user workspaces failed:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to retrieve your workspaces.",
+        });
+    }
+};
 
 export const fetchAvailableRepositories = async (req, res) => {
     const searchTerm = req.query.search;
@@ -557,3 +614,119 @@ export const compareRepositories = async (req, res) => {
     }
 };
 
+export const fetchDashboardOverview = async (req, res) => {
+    try {
+        const workspaceId =
+            req.params.workspaceId ||
+            (await ensurePersonalWorkspace(req.userId)).id;
+
+        const connections = await prisma.workspaceRepository.findMany({
+            where: {
+                workspaceId,
+                workspace: {
+                    members: {
+                        some: { userId: req.userId },
+                    },
+                },
+            },
+            select: {
+                repositoryId: true,
+                repository: {
+                    select: {
+                        id: true,
+                        name: true,
+                        fullName: true,
+                        language: true,
+                        stars: true,
+                        forks: true,
+                    },
+                },
+            },
+        });
+
+        const repositoryIds = connections.map(
+            (connection) => connection.repositoryId
+        );
+
+        if (repositoryIds.length === 0) {
+            return res.status(200).json({
+                success: true,
+                overview: {
+                    totalRepositories: 0,
+                    totalIssues: 0,
+                    openIssues: 0,
+                    totalPullRequests: 0,
+                    openPullRequests: 0,
+                    mergedPullRequests: 0,
+                    totalContributors: 0,
+                },
+                repositories: [],
+            });
+        }
+
+        const [
+            totalIssues,
+            openIssues,
+            totalPullRequests,
+            openPullRequests,
+            mergedPullRequests,
+            contributors,
+        ] = await Promise.all([
+            prisma.issue.count({
+                where: { repositoryId: { in: repositoryIds } },
+            }),
+            prisma.issue.count({
+                where: {
+                    repositoryId: { in: repositoryIds },
+                    state: "OPEN",
+                },
+            }),
+            prisma.pullRequest.count({
+                where: { repositoryId: { in: repositoryIds } },
+            }),
+            prisma.pullRequest.count({
+                where: {
+                    repositoryId: { in: repositoryIds },
+                    state: "OPEN",
+                },
+            }),
+            prisma.pullRequest.count({
+                where: {
+                    repositoryId: { in: repositoryIds },
+                    state: "MERGED",
+                },
+            }),
+            prisma.contributionEvent.findMany({
+                where: {
+                    repositoryId: { in: repositoryIds },
+                    contributorId: { not: null },
+                },
+                select: { contributorId: true },
+                distinct: ["contributorId"],
+            }),
+        ]);
+
+        return res.status(200).json({
+            success: true,
+            overview: {
+                totalRepositories: repositoryIds.length,
+                totalIssues,
+                openIssues,
+                totalPullRequests,
+                openPullRequests,
+                mergedPullRequests,
+                totalContributors: contributors.length,
+            },
+            repositories: connections.map(
+                (connection) => connection.repository
+            ),
+        });
+    } catch (error) {
+        console.error("Fetching dashboard overview failed:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to fetch dashboard overview.",
+        });
+    }
+};
