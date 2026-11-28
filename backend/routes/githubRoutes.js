@@ -18,6 +18,7 @@ import {
     fetchConnectedRepositories,
     fetchRepositoryDetails,
     compareRepositories,
+    fetchWorkspaceRepositoryAnalytics,
 } from "../controllers/githubRepositoryController.js";
 
 import {
@@ -95,6 +96,12 @@ router.get(
     requireAuth,
     requireWorkspaceMember,
     fetchWorkspaceIssueAnalytics
+);
+router.get(
+    "/workspaces/:workspaceId/dashboard/repositories",
+    requireAuth,
+    requireWorkspaceMember,
+    fetchWorkspaceRepositoryAnalytics
 );
 // Workspace dashboard overview
 router.get(

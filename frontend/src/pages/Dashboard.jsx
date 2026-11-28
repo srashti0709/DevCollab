@@ -309,8 +309,8 @@ function PRAnalyticsOverview({ analytics, stats }) {
                             className={item.color}
                             style={{
                                 width: `${stats.total
-                                        ? (item.value / stats.total) * 100
-                                        : 0
+                                    ? (item.value / stats.total) * 100
+                                    : 0
                                     }%`,
                             }}
                         />
@@ -371,6 +371,224 @@ function PRAnalyticsOverview({ analytics, stats }) {
         </section>
     );
 }
+
+function RepositoryAnalyticsOverview({ analytics, loading, error }) {
+    if (loading) {
+        return (
+            <section className="mt-12 rounded-2xl border border-white/10 bg-white/[0.03] p-6">
+                <p className="text-sm text-gray-400">
+                    Loading repository analytics...
+                </p>
+            </section>
+        );
+    }
+
+    if (error) {
+        return (
+            <section className="mt-12 rounded-2xl border border-red-400/20 bg-red-400/5 p-6">
+                <p className="text-sm text-red-300">{error}</p>
+            </section>
+        );
+    }
+
+    if (!analytics) return null;
+
+    const stats = [
+        {
+            label: "Total Repositories",
+            value: analytics.totalRepositories,
+            color: "text-indigo-300",
+        },
+        {
+            label: "Total Stars",
+            value: analytics.totalStars,
+            color: "text-yellow-300",
+        },
+        {
+            label: "Total Forks",
+            value: analytics.totalForks,
+            color: "text-cyan-300",
+        },
+    ];
+
+    const visibilityItems = [
+        {
+            label: "Public",
+            value: analytics.visibilityDistribution.PUBLIC,
+            color: "bg-emerald-400",
+        },
+        {
+            label: "Private",
+            value: analytics.visibilityDistribution.PRIVATE,
+            color: "bg-violet-400",
+        },
+        {
+            label: "Internal",
+            value: analytics.visibilityDistribution.INTERNAL,
+            color: "bg-amber-400",
+        },
+    ];
+
+    return (
+        <section className="mt-12 space-y-5">
+            <div>
+                <h3 className="text-xl font-semibold text-white">
+                    Repository Analytics
+                </h3>
+                <p className="mt-1 text-sm text-slate-400">
+                    Explore repository statistics and visibility across your workspace.
+                </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {stats.map((item) => (
+                    <div
+                        key={item.label}
+                        className="rounded-2xl border border-white/10 bg-slate-900/60 p-5"
+                    >
+                        <p className="text-sm text-slate-400">
+                            {item.label}
+                        </p>
+                        <p className={`mt-3 text-3xl font-semibold ${item.color}`}>
+                            {(item.value ?? 0).toLocaleString("en-IN")}
+                        </p>
+                    </div>
+                ))}
+            </div>
+
+            <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-5">
+                <h4 className="font-semibold text-white">
+                    Repository Visibility
+                </h4>
+
+                <div className="mt-5 flex h-3 overflow-hidden rounded-full bg-white/10">
+                    {visibilityItems.map((item) => (
+                        <div
+                            key={item.label}
+                            className={item.color}
+                            style={{
+                                width: `${analytics.totalRepositories
+                                    ? (item.value / analytics.totalRepositories) * 100
+                                    : 0
+                                    }%`,
+                            }}
+                        />
+                    ))}
+                </div>
+
+                <div className="mt-4 flex flex-wrap gap-5">
+                    {visibilityItems.map((item) => (
+                        <div
+                            key={item.label}
+                            className="flex items-center gap-2 text-sm text-slate-400"
+                        >
+                            <span className={`h-2.5 w-2.5 rounded-full ${item.color}`} />
+                            {item.label}: {item.value}
+                        </div>
+                    ))}
+                </div>
+            </div>
+
+            <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-5">
+                <h4 className="font-semibold text-white">
+                    Most-Starred Repositories
+                </h4>
+
+                {analytics.mostStarredRepositories?.length ? (
+                    <div className="mt-4 space-y-3">
+                        {analytics.mostStarredRepositories.map((repo, index) => (
+                            <div
+                                key={repo.id}
+                                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 p-4"
+                            >
+                                <div className="flex min-w-0 items-center gap-3">
+                                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-500/15 text-sm font-semibold text-indigo-300">
+                                        {index + 1}
+                                    </span>
+                                    <div className="min-w-0">
+                                        <a
+                                            href={repo.htmlUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="font-medium text-white transition hover:text-indigo-300"
+                                        >
+                                            {repo.fullName}
+                                        </a>
+                                        <p className="mt-1 text-xs text-slate-500">
+                                            {repo.visibility} · {repo.defaultBranch || "No default branch"}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="flex gap-4 text-sm text-slate-400">
+                                    <span>★ {repo.stars}</span>
+                                    <span>⑂ {repo.forks}</span>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                ) : (
+                    <p className="mt-3 text-sm text-slate-400">
+                        No repositories available.
+                    </p>
+                )}
+            </div>
+
+            <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-5">
+                <h4 className="font-semibold text-white">
+                    Repository-wise Statistics
+                </h4>
+
+                {analytics.repositories?.length ? (
+                    <div className="mt-4 space-y-3">
+                        {analytics.repositories.map((repo) => (
+                            <div
+                                key={repo.id}
+                                className="rounded-xl border border-white/10 p-4"
+                            >
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                    <div>
+                                        <a
+                                            href={repo.htmlUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="font-medium text-white hover:text-indigo-300"
+                                        >
+                                            {repo.fullName}
+                                        </a>
+                                        <p className="mt-1 text-sm text-slate-500">
+                                            {repo.description || "No description available"}
+                                        </p>
+                                    </div>
+
+                                    <span className="rounded-full border border-indigo-400/20 bg-indigo-400/10 px-3 py-1 text-xs text-indigo-300">
+                                        {repo.visibility}
+                                    </span>
+                                </div>
+
+                                <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate-400">
+                                    <span>★ {repo.stars} Stars</span>
+                                    <span>⑂ {repo.forks} Forks</span>
+                                    <span>Language: {repo.language || "Unknown"}</span>
+                                    <span>Branch: {repo.defaultBranch || "Unknown"}</span>
+                                </div>
+
+                                <p className="mt-3 text-xs text-slate-500">
+                                    Last synced: {formatDate(repo.lastSyncedAt)}
+                                </p>
+                            </div>
+                        ))}
+                    </div>
+                ) : (
+                    <p className="mt-3 text-sm text-slate-400">
+                        No connected repositories found.
+                    </p>
+                )}
+            </div>
+        </section>
+    );
+}
+
 /* ------------------------------------------------------------------ */
 /* Pull request dashboard                                               */
 /* ------------------------------------------------------------------ */
@@ -634,6 +852,9 @@ function Dashboard() {
     const [loadingIssueAnalytics, setLoadingIssueAnalytics] = useState(true);
     const [issueAnalyticsError, setIssueAnalyticsError] = useState("");
     const [hasRepositories, setHasRepositories] = useState(false);
+    const [repositoryAnalytics, setRepositoryAnalytics] = useState(null);
+    const [loadingRepositoryAnalytics, setLoadingRepositoryAnalytics] = useState(true);
+    const [repositoryAnalyticsError, setRepositoryAnalyticsError] = useState("");
 
     // Load all workspaces available to the current user.
     useEffect(() => {
@@ -764,6 +985,40 @@ function Dashboard() {
                 }
             }
         };
+        const loadRepositoryAnalytics = async () => {
+            setLoadingRepositoryAnalytics(true);
+            setRepositoryAnalytics(null);
+            setRepositoryAnalyticsError("");
+
+            try {
+                const response = await fetch(
+                    `/api/github/workspaces/${selectedWorkspaceId}/dashboard/repositories`,
+                    { credentials: "include" }
+                );
+
+                const data = await response.json();
+
+                if (!response.ok || !data.success) {
+                    throw new Error(
+                        data.message || "Unable to load repository analytics."
+                    );
+                }
+
+                if (!cancelled) {
+                    setRepositoryAnalytics(data.analytics);
+                }
+            } catch (error) {
+                if (!cancelled) {
+                    setRepositoryAnalyticsError(
+                        error.message || "Unable to load repository analytics."
+                    );
+                }
+            } finally {
+                if (!cancelled) {
+                    setLoadingRepositoryAnalytics(false);
+                }
+            }
+        };
 
         const loadPullRequests = async () => {
             setLoadingPullRequests(true);
@@ -846,6 +1101,7 @@ function Dashboard() {
         loadOverview();
         loadPullRequests();
         loadIssueAnalytics();
+        loadRepositoryAnalytics();
 
         return () => {
             cancelled = true;
@@ -1222,6 +1478,11 @@ function Dashboard() {
                 <PRAnalyticsOverview
                     analytics={prAnalytics}
                     stats={stats}
+                />
+                <RepositoryAnalyticsOverview
+                    analytics={repositoryAnalytics}
+                    loading={loadingRepositoryAnalytics || loadingWorkspaces}
+                    error={repositoryAnalyticsError || workspaceError}
                 />
                 {/* Pull request overview */}
                 <PullRequestOverview

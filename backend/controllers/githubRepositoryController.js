@@ -730,3 +730,105 @@ export const fetchDashboardOverview = async (req, res) => {
         });
     }
 };
+
+export const fetchWorkspaceRepositoryAnalytics = async (req, res) => {
+    try {
+        const { workspaceId } = req.params;
+
+        if (
+            typeof workspaceId !== "string" ||
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(workspaceId)
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "A valid workspace ID is required.",
+            });
+        }
+
+        const connections = await prisma.workspaceRepository.findMany({
+            where: {
+                workspaceId,
+                workspace: {
+                    members: {
+                        some: {
+                            userId: req.userId,
+                        },
+                    },
+                },
+            },
+            select: {
+                connectedAt: true,
+                repository: {
+                    select: {
+                        id: true,
+                        name: true,
+                        fullName: true,
+                        description: true,
+                        language: true,
+                        stars: true,
+                        forks: true,
+                        visibility: true,
+                        defaultBranch: true,
+                        htmlUrl: true,
+                        lastSyncedAt: true,
+                    },
+                },
+            },
+            orderBy: {
+                connectedAt: "desc",
+            },
+        });
+
+        const repositories = connections.map((connection) => ({
+            ...connection.repository,
+            connectedAt: connection.connectedAt,
+        }));
+
+        const visibilityDistribution = {
+            PUBLIC: 0,
+            PRIVATE: 0,
+            INTERNAL: 0,
+        };
+
+        repositories.forEach((repository) => {
+            visibilityDistribution[repository.visibility]++;
+        });
+
+        const totalStars = repositories.reduce(
+            (total, repository) => total + repository.stars,
+            0
+        );
+
+        const totalForks = repositories.reduce(
+            (total, repository) => total + repository.forks,
+            0
+        );
+
+        const mostStarredRepositories = [...repositories]
+            .sort((a, b) => b.stars - a.stars)
+            .slice(0, 5);
+
+        return res.status(200).json({
+            success: true,
+            analytics: {
+                totalRepositories: repositories.length,
+                totalStars,
+                totalForks,
+                visibilityDistribution,
+                mostStarredRepositories,
+                repositories,
+            },
+        });
+    } catch (error) {
+        console.error(
+            "Fetching workspace repository analytics failed:",
+            error.message
+        );
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to fetch repository analytics.",
+        });
+    }
+};
+
