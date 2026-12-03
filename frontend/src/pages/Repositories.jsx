@@ -67,7 +67,7 @@ function Repositories() {
                 } else {
                     setFavoriteError(
                         favoritesData.message ||
-                            "Unable to load favorite repositories."
+                        "Unable to load favorite repositories."
                     );
                 }
             } catch (err) {
@@ -232,6 +232,41 @@ function Repositories() {
             getValue: (repository) =>
                 repository.defaultBranch || "Not set",
         },
+        {
+            label: "Total Issues",
+            getValue: (repository) =>
+                repository.statistics?.issues?.total ?? "Unavailable",
+        },
+        {
+            label: "Open Issues",
+            getValue: (repository) =>
+                repository.statistics?.issues?.open ?? "Unavailable",
+        },
+        {
+            label: "Closed Issues",
+            getValue: (repository) =>
+                repository.statistics?.issues?.closed ?? "Unavailable",
+        },
+        {
+            label: "Total Pull Requests",
+            getValue: (repository) =>
+                repository.statistics?.pullRequests?.total ?? "Unavailable",
+        },
+        {
+            label: "Open Pull Requests",
+            getValue: (repository) =>
+                repository.statistics?.pullRequests?.open ?? "Unavailable",
+        },
+        {
+            label: "Closed Pull Requests",
+            getValue: (repository) =>
+                repository.statistics?.pullRequests?.closed ?? "Unavailable",
+        },
+        {
+            label: "Merged Pull Requests",
+            getValue: (repository) =>
+                repository.statistics?.pullRequests?.merged ?? "Unavailable",
+        },
     ];
 
     return (
@@ -337,7 +372,7 @@ function Repositories() {
 
                                     <p className="mt-1 text-sm text-slate-400">
                                         Select 2–4 repositories to compare their
-                                        statistics and details.
+                                        metadata, issues, and pull request statistics.
                                     </p>
 
                                     <p className="mt-2 text-sm text-indigo-300">
@@ -504,11 +539,10 @@ function Repositories() {
                                 return (
                                     <article
                                         key={repository.id}
-                                        className={`rounded-2xl border bg-slate-900/60 p-5 transition duration-200 hover:-translate-y-1 hover:shadow-xl hover:shadow-indigo-950/20 sm:p-6 ${
-                                            isSelected
-                                                ? "border-indigo-400/60"
-                                                : "border-white/10 hover:border-indigo-400/40"
-                                        }`}
+                                        className={`rounded-2xl border bg-slate-900/60 p-5 transition duration-200 hover:-translate-y-1 hover:shadow-xl hover:shadow-indigo-950/20 sm:p-6 ${isSelected
+                                            ? "border-indigo-400/60"
+                                            : "border-white/10 hover:border-indigo-400/40"
+                                            }`}
                                     >
                                         <div className="flex items-start justify-between gap-3">
                                             <div className="min-w-0">
@@ -538,17 +572,16 @@ function Repositories() {
                                                             ? "Remove from favorites"
                                                             : "Add to favorites"
                                                     }
-                                                    className={`rounded-lg border px-3 py-2 text-lg transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                                                        isFavorite
-                                                            ? "border-amber-400/30 bg-amber-400/10 text-amber-400"
-                                                            : "border-slate-700 text-slate-400 hover:border-amber-400/40 hover:text-amber-400"
-                                                    }`}
+                                                    className={`rounded-lg border px-3 py-2 text-lg transition disabled:cursor-not-allowed disabled:opacity-50 ${isFavorite
+                                                        ? "border-amber-400/30 bg-amber-400/10 text-amber-400"
+                                                        : "border-slate-700 text-slate-400 hover:border-amber-400/40 hover:text-amber-400"
+                                                        }`}
                                                 >
                                                     {isUpdating
                                                         ? "..."
                                                         : isFavorite
-                                                          ? "★"
-                                                          : "☆"}
+                                                            ? "★"
+                                                            : "☆"}
                                                 </button>
 
                                                 <span className="rounded-full border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-300">

@@ -513,6 +513,11 @@ export const fetchWorkspaceIssueAnalytics = async (req, res) => {
                 unassignedIssues: allIssues.filter(
                     (issue) => !issue.assignees?.length
                 ).length,
+                issueResolutionRecords: allIssues.map((issue) => ({
+                    state: issue.state,
+                    createdAt: issue.created_at,
+                    closedAt: issue.closed_at,
+                })),
                 labelDistribution: Object.entries(labelCounts)
                     .map(([label, count]) => ({ label, count }))
                     .sort((a, b) => b.count - a.count)

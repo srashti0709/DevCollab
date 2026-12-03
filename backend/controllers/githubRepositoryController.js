@@ -520,6 +520,7 @@ export const fetchRepositoryDetails = async (req, res) => {
     }
 };
 
+
 export const compareRepositories = async (req, res) => {
     try {
         const { ids } = req.query;
@@ -531,9 +532,7 @@ export const compareRepositories = async (req, res) => {
             });
         }
 
-        const repositoryIds = ids
-            .split(",")
-            .map((id) => id.trim());
+        const repositoryIds = ids.split(",").map((id) => id.trim());
 
         const isValidUUID = (id) =>
             /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
@@ -552,16 +551,12 @@ export const compareRepositories = async (req, res) => {
 
         const repositories = await prisma.repository.findMany({
             where: {
-                id: {
-                    in: repositoryIds,
-                },
+                id: { in: repositoryIds },
                 workspaceConnections: {
                     some: {
                         workspace: {
                             members: {
-                                some: {
-                                    userId: req.userId,
-                                },
+                                some: { userId: req.userId },
                             },
                         },
                     },
@@ -578,26 +573,96 @@ export const compareRepositories = async (req, res) => {
                 visibility: true,
                 defaultBranch: true,
                 htmlUrl: true,
+                installation: {
+                    select: {
+                        githubInstallationId: true,
+                    },
+                },
             },
         });
 
         if (repositories.length !== repositoryIds.length) {
             return res.status(404).json({
                 success: false,
-                message: "One or more repositories were not found or you are not authorized to access them.",
+                message:
+                    "One or more repositories were not found or you are not authorized to access them.",
             });
         }
 
         const repositoryMap = new Map(
-            repositories.map((repository) => [
-                repository.id,
-                repository,
-            ])
+            repositories.map((repository) => [repository.id, repository])
         );
 
-        const comparison = repositoryIds.map((id) =>
-            repositoryMap.get(id)
-        );
+        const comparison = [];
+
+        for (const id of repositoryIds) {
+            const repository = repositoryMap.get(id);
+            const [owner, repo] = repository.fullName.split("/");
+
+            if (!owner || !repo) {
+                throw new Error("Invalid repository information.");
+            }
+
+            const octokit = createGitHubInstallationOctokit(
+                repository.installation.githubInstallationId.toString()
+            );
+
+            const [issues, pullRequests] = await Promise.all([
+                octokit.paginate(octokit.rest.issues.listForRepo, {
+                    owner,
+                    repo,
+                    state: "all",
+                    per_page: 100,
+                }),
+                octokit.paginate(octokit.rest.pulls.list, {
+                    owner,
+                    repo,
+                    state: "all",
+                    per_page: 100,
+                }),
+            ]);
+
+            const actualIssues = issues.filter(
+                (issue) => !issue.pull_request
+            );
+
+            const issueStats = {
+                total: actualIssues.length,
+                open: actualIssues.filter(
+                    (issue) => issue.state === "open"
+                ).length,
+                closed: actualIssues.filter(
+                    (issue) => issue.state === "closed"
+                ).length,
+            };
+
+            const pullRequestStats = {
+                total: pullRequests.length,
+                open: pullRequests.filter(
+                    (pr) => pr.state === "open"
+                ).length,
+                closed: pullRequests.filter(
+                    (pr) => pr.state === "closed" && !pr.merged_at
+                ).length,
+                merged: pullRequests.filter(
+                    (pr) => Boolean(pr.merged_at)
+                ).length,
+            };
+
+            const repositoryDetails = Object.fromEntries(
+                Object.entries(repository).filter(
+                    ([key]) => key !== "installation"
+                )
+            );
+
+            comparison.push({
+                ...repositoryDetails,
+                statistics: {
+                    issues: issueStats,
+                    pullRequests: pullRequestStats,
+                },
+            });
+        }
 
         return res.status(200).json({
             success: true,
@@ -606,6 +671,22 @@ export const compareRepositories = async (req, res) => {
         });
     } catch (error) {
         console.error("Comparing repositories failed:", error.message);
+
+        if (error.status === 403 || error.status === 401) {
+            return res.status(502).json({
+                success: false,
+                message:
+                    "GitHub App is not authorized to compare one or more repositories.",
+            });
+        }
+
+        if (error.status === 404) {
+            return res.status(404).json({
+                success: false,
+                message:
+                    "One or more repositories could not be found on GitHub.",
+            });
+        }
 
         return res.status(500).json({
             success: false,
@@ -803,6 +884,13 @@ export const fetchWorkspaceRepositoryAnalytics = async (req, res) => {
             (total, repository) => total + repository.forks,
             0
         );
+        const languageDistribution = repositories.reduce((distribution, repository) => {
+            const language = repository.language || "Unknown";
+
+            distribution[language] = (distribution[language] || 0) + 1;
+
+            return distribution;
+        }, {});
 
         const mostStarredRepositories = [...repositories]
             .sort((a, b) => b.stars - a.stars)
@@ -814,6 +902,7 @@ export const fetchWorkspaceRepositoryAnalytics = async (req, res) => {
                 totalRepositories: repositories.length,
                 totalStars,
                 totalForks,
+                languageDistribution,
                 visibilityDistribution,
                 mostStarredRepositories,
                 repositories,

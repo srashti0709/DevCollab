@@ -1,7 +1,8 @@
-
+import ResolutionAnalysis from "../components/ResolutionAnalysis";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import ActivityTrends from "../components/ActivityTrends";
 
 /* ------------------------------------------------------------------ */
 /* Animations                                                          */
@@ -122,7 +123,7 @@ function PullRequestStat({ label, value, color, icon }) {
     );
 }
 
-function IssueAnalyticsOverview({ analytics, loading, error }) {
+function IssueAnalyticsOverview({ analytics, loading, error, dateRange }) {
     if (loading) {
         return (
             <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-6">
@@ -143,17 +144,48 @@ function IssueAnalyticsOverview({ analytics, loading, error }) {
 
     if (!analytics) return null;
 
+    const issueRecords = (analytics.issueResolutionRecords || []).filter(
+        (issue) => {
+            if (!dateRange || !issue.createdAt) return false;
+
+            const createdDate = new Date(issue.createdAt);
+
+            if (Number.isNaN(createdDate.getTime())) return false;
+
+            const dateKey = [
+                createdDate.getFullYear(),
+                String(createdDate.getMonth() + 1).padStart(2, "0"),
+                String(createdDate.getDate()).padStart(2, "0"),
+            ].join("-");
+
+            return (
+                dateKey >= dateRange.start &&
+                dateKey <= dateRange.end
+            );
+        }
+    );
+
+    const totalIssues = issueRecords.length;
+    const openIssues = issueRecords.filter(
+        (issue) => issue.state === "open"
+    ).length;
+    const closedIssues = issueRecords.filter(
+        (issue) => issue.state === "closed"
+    ).length;
+
     const stats = [
-        { label: "Total Issues", value: analytics.totalIssues },
-        { label: "Open Issues", value: analytics.openIssues },
-        { label: "Closed Issues", value: analytics.closedIssues },
-        { label: "Unassigned", value: analytics.unassignedIssues },
+        { label: "Issues Created", value: totalIssues },
+        { label: "Open Issues", value: openIssues },
+        { label: "Closed Issues", value: closedIssues },
+        {
+            label: "Unassigned (All-time)",
+            value: analytics.unassignedIssues,
+        },
     ];
 
-    const openPercentage = analytics.totalIssues
-        ? (analytics.openIssues / analytics.totalIssues) * 100
+    const openPercentage = totalIssues
+        ? (openIssues / totalIssues) * 100
         : 0;
-
     return (
         <section className="space-y-5">
             <div>
@@ -161,7 +193,7 @@ function IssueAnalyticsOverview({ analytics, loading, error }) {
                     Issue Analytics
                 </h2>
                 <p className="mt-1 text-sm text-gray-400">
-                    Issue status and distribution across connected repositories.
+                    Issue creation and current status for the selected period. Repository breakdown and labels are all-time.
                 </p>
             </div>
 
@@ -198,8 +230,8 @@ function IssueAnalyticsOverview({ analytics, loading, error }) {
                 </div>
 
                 <div className="mt-3 flex flex-wrap gap-5 text-sm text-gray-400">
-                    <span>Open: {analytics.openIssues}</span>
-                    <span>Closed: {analytics.closedIssues}</span>
+                    <span>Open: {openIssues}</span>
+                    <span>Closed: {closedIssues}</span>
                 </div>
             </div>
 
@@ -589,6 +621,122 @@ function RepositoryAnalyticsOverview({ analytics, loading, error }) {
     );
 }
 
+
+/* ------------------------------------------------------------------ */
+/* Language distribution                                                */
+/* ------------------------------------------------------------------ */
+function LanguageDistributionOverview({ distribution, loading, error }) {
+    if (loading) {
+        return (
+            <section className="mt-12 rounded-2xl border border-white/10 bg-white/[0.03] p-6">
+                <p className="text-sm text-slate-400">
+                    Loading language distribution...
+                </p>
+            </section>
+        );
+    }
+
+    if (error) {
+        return (
+            <section className="mt-12 rounded-2xl border border-red-400/20 bg-red-400/5 p-6">
+                <p className="text-sm text-red-300">{error}</p>
+            </section>
+        );
+    }
+
+    const languageItems = Object.entries(distribution || {})
+        .map(([language, count]) => ({
+            language,
+            count: Number(count) || 0,
+        }))
+        .filter((item) => item.count > 0)
+        .sort((a, b) => b.count - a.count);
+
+    const total = languageItems.reduce((sum, item) => sum + item.count, 0);
+
+    const colors = [
+        "bg-indigo-400",
+        "bg-cyan-400",
+        "bg-violet-400",
+        "bg-emerald-400",
+        "bg-amber-400",
+        "bg-rose-400",
+        "bg-sky-400",
+        "bg-fuchsia-400",
+    ];
+
+    return (
+        <section className="mt-12 space-y-5">
+            <div>
+                <h3 className="text-xl font-semibold text-white">
+                    Language Distribution
+                </h3>
+                <p className="mt-1 text-sm text-slate-400">
+                    Programming languages used across your connected repositories.
+                </p>
+            </div>
+
+            <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-5">
+                {languageItems.length > 0 ? (
+                    <>
+                        <div className="flex h-4 overflow-hidden rounded-full bg-white/10">
+                            {languageItems.map((item, index) => (
+                                <div
+                                    key={item.language}
+                                    className={`${colors[index % colors.length]} transition-all duration-500`}
+                                    style={{
+                                        width: `${(item.count / total) * 100}%`,
+                                    }}
+                                    title={`${item.language}: ${item.count} repositories`}
+                                />
+                            ))}
+                        </div>
+
+                        <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            {languageItems.map((item, index) => {
+                                const percentage = (item.count / total) * 100;
+
+                                return (
+                                    <div
+                                        key={item.language}
+                                        className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.02] p-4"
+                                    >
+                                        <div className="flex min-w-0 items-center gap-3">
+                                            <span
+                                                className={`h-3 w-3 shrink-0 rounded-full ${colors[index % colors.length]}`}
+                                            />
+                                            <span className="truncate text-sm font-medium text-slate-200">
+                                                {item.language}
+                                            </span>
+                                        </div>
+
+                                        <div className="shrink-0 text-right">
+                                            <p className="text-sm font-semibold text-white">
+                                                {item.count} {item.count === 1 ? "repository" : "repositories"}
+                                            </p>
+                                            <p className="mt-0.5 text-xs text-slate-400">
+                                                {percentage.toFixed(1)}%
+                                            </p>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+
+                        <p className="mt-5 text-xs text-slate-500">
+                            Based on {total} connected repositories with language data.
+                        </p>
+                    </>
+                ) : (
+                    <p className="text-sm text-slate-400">
+                        No language information is available for the connected repositories yet.
+                    </p>
+                )}
+            </div>
+        </section>
+    );
+}
+
 /* ------------------------------------------------------------------ */
 /* Pull request dashboard                                               */
 /* ------------------------------------------------------------------ */
@@ -849,12 +997,112 @@ function Dashboard() {
     const [pullRequestError, setPullRequestError] = useState("");
     const [partialErrors, setPartialErrors] = useState(0);
     const [issueAnalytics, setIssueAnalytics] = useState(null);
+    const [commitActivities, setCommitActivities] = useState([]);
+    const [commitActivityFailures, setCommitActivityFailures] = useState(0);
+    const [commitActivityProcessing, setCommitActivityProcessing] = useState(0);
     const [loadingIssueAnalytics, setLoadingIssueAnalytics] = useState(true);
     const [issueAnalyticsError, setIssueAnalyticsError] = useState("");
     const [hasRepositories, setHasRepositories] = useState(false);
     const [repositoryAnalytics, setRepositoryAnalytics] = useState(null);
     const [loadingRepositoryAnalytics, setLoadingRepositoryAnalytics] = useState(true);
     const [repositoryAnalyticsError, setRepositoryAnalyticsError] = useState("");
+    const [activityPeriod, setActivityPeriod] = useState("30");
+    const [customStart, setCustomStart] = useState("");
+    const [customEnd, setCustomEnd] = useState("");
+    const defaultWidgets = [
+        { id: "issues", label: "Issue Analytics" },
+        { id: "pullRequests", label: "Pull Request Analytics" },
+        { id: "repositories", label: "Repository Analytics" },
+        { id: "languages", label: "Language Distribution" },
+        { id: "activity", label: "Activity Trends" },
+        { id: "resolution", label: "Resolution Analysis" },
+        { id: "pullRequestOverview", label: "Pull Request Overview" },
+    ];
+
+    const [widgets, setWidgets] = useState(() => {
+        try {
+            const saved = localStorage.getItem("devcollab-dashboard-widgets");
+            return saved ? JSON.parse(saved) : defaultWidgets;
+        } catch {
+            return defaultWidgets;
+        }
+    });
+
+    const [showWidgetSettings, setShowWidgetSettings] = useState(false);
+
+    useEffect(() => {
+        localStorage.setItem(
+            "devcollab-dashboard-widgets",
+            JSON.stringify(widgets)
+        );
+    }, [widgets]);
+
+    const moveWidget = (index, direction) => {
+        setWidgets((current) => {
+            const updated = [...current];
+            const target = index + direction;
+
+            if (target < 0 || target >= updated.length) return current;
+
+            [updated[index], updated[target]] = [
+                updated[target],
+                updated[index],
+            ];
+
+            return updated;
+        });
+    };
+
+    const toggleWidget = (id) => {
+        setWidgets((current) =>
+            current.map((widget) =>
+                widget.id === id
+                    ? { ...widget, visible: widget.visible === false }
+                    : widget
+            )
+        );
+    };
+
+    const resetWidgets = () => {
+        setWidgets(defaultWidgets);
+    };
+
+    const today = new Date();
+    const todayKey = [
+        today.getFullYear(),
+        String(today.getMonth() + 1).padStart(2, "0"),
+        String(today.getDate()).padStart(2, "0"),
+    ].join("-");
+
+    const dateRange = useMemo(() => {
+        if (activityPeriod === "custom") {
+            if (!customStart || !customEnd) return null;
+
+            if (
+                customStart > customEnd ||
+                customEnd > todayKey
+            ) {
+                return null;
+            }
+
+            return { start: customStart, end: customEnd };
+        }
+
+        const days = Number(activityPeriod);
+        const start = new Date(
+            today.getFullYear(),
+            today.getMonth(),
+            today.getDate() - days + 1
+        );
+
+        const startKey = [
+            start.getFullYear(),
+            String(start.getMonth() + 1).padStart(2, "0"),
+            String(start.getDate()).padStart(2, "0"),
+        ].join("-");
+
+        return { start: startKey, end: todayKey };
+    }, [activityPeriod, customStart, customEnd, todayKey]);
 
     // Load all workspaces available to the current user.
     useEffect(() => {
@@ -1020,12 +1268,17 @@ function Dashboard() {
             }
         };
 
+
         const loadPullRequests = async () => {
             setLoadingPullRequests(true);
             setPullRequestError("");
             setPullRequests([]);
             setPartialErrors(0);
             setHasRepositories(false);
+
+            setCommitActivities([]);
+            setCommitActivityFailures(0);
+            setCommitActivityProcessing(0);
 
             try {
                 const response = await fetch(
@@ -1049,42 +1302,116 @@ function Dashboard() {
 
                 if (repositories.length === 0) return;
 
-                const results = await Promise.allSettled(
+                const repositoryResults = await Promise.all(
                     repositories.map(async (repository) => {
-                        const prResponse = await fetch(
-                            `/api/github/repositories/${repository.id}/pull-requests`,
-                            { credentials: "include" }
-                        );
+                        const [prResult, activityResult] =
+                            await Promise.allSettled([
+                                (async () => {
+                                    const prResponse = await fetch(
+                                        `/api/github/repositories/${repository.id}/pull-requests`,
+                                        { credentials: "include" }
+                                    );
 
-                        const prData = await prResponse.json();
+                                    const prData = await prResponse.json();
 
-                        if (!prResponse.ok || !prData.success) {
-                            throw new Error(
-                                prData.message ||
-                                `Unable to load PRs for ${repository.fullName}.`
-                            );
-                        }
+                                    if (!prResponse.ok || !prData.success) {
+                                        throw new Error(
+                                            prData.message ||
+                                            `Unable to load PRs for ${repository.fullName}.`
+                                        );
+                                    }
 
-                        return (prData.pullRequests || []).map((pr) => ({
-                            ...pr,
-                            repositoryId: repository.id,
-                            repositoryName: repository.fullName,
-                        }));
+                                    return (prData.pullRequests || []).map((pr) => ({
+                                        ...pr,
+                                        repositoryId: repository.id,
+                                        repositoryName: repository.fullName,
+                                    }));
+                                })(),
+
+                                (async () => {
+                                    const activityResponse = await fetch(
+                                        `/api/github/repositories/${repository.id}/activity-graph`,
+                                        { credentials: "include" }
+                                    );
+
+                                    const activityData =
+                                        await activityResponse.json();
+
+                                    if (activityResponse.status === 202) {
+                                        return {
+                                            processing: true,
+                                            activity: null,
+                                        };
+                                    }
+
+                                    if (
+                                        !activityResponse.ok ||
+                                        !activityData.success
+                                    ) {
+                                        throw new Error(
+                                            activityData.message ||
+                                            `Unable to load commit activity for ${repository.fullName}.`
+                                        );
+                                    }
+
+                                    return {
+                                        processing: false,
+                                        activity: {
+                                            repositoryId: repository.id,
+                                            repositoryName: repository.fullName,
+                                            activity: activityData.activity,
+                                        },
+                                    };
+                                })(),
+                            ]);
+
+                        return {
+                            repository,
+                            prResult,
+                            activityResult,
+                        };
                     })
                 );
 
                 if (cancelled) return;
 
-                const successfulResults = results
-                    .filter((result) => result.status === "fulfilled")
-                    .flatMap((result) => result.value);
+                const successfulPullRequests = [];
+                const successfulCommitActivities = [];
 
-                const failedResults = results.filter(
-                    (result) => result.status === "rejected"
-                ).length;
+                let failedPullRequests = 0;
+                let failedCommitActivities = 0;
+                let processingCommitActivities = 0;
 
-                setPullRequests(successfulResults);
-                setPartialErrors(failedResults);
+                repositoryResults.forEach(
+                    ({ prResult, activityResult }) => {
+                        if (prResult.status === "fulfilled") {
+                            successfulPullRequests.push(...prResult.value);
+                        } else {
+                            failedPullRequests += 1;
+                        }
+
+                        if (activityResult.status === "fulfilled") {
+                            const result = activityResult.value;
+
+                            if (result.processing) {
+                                processingCommitActivities += 1;
+                            } else if (result.activity) {
+                                successfulCommitActivities.push(
+                                    result.activity
+                                );
+                            }
+                        } else {
+                            failedCommitActivities += 1;
+                        }
+                    }
+                );
+
+                setPullRequests(successfulPullRequests);
+                setPartialErrors(failedPullRequests);
+
+                setCommitActivities(successfulCommitActivities);
+                setCommitActivityFailures(failedCommitActivities);
+                setCommitActivityProcessing(processingCommitActivities);
             } catch (error) {
                 if (!cancelled) {
                     setPullRequestError(
@@ -1098,6 +1425,7 @@ function Dashboard() {
             }
         };
 
+
         loadOverview();
         loadPullRequests();
         loadIssueAnalytics();
@@ -1108,8 +1436,31 @@ function Dashboard() {
         };
     }, [selectedWorkspaceId]);
 
+    const filteredPullRequests = useMemo(() => {
+        if (!dateRange) return [];
+
+        return pullRequests.filter((pr) => {
+            if (!pr.createdAt) return false;
+
+            const createdDate = new Date(pr.createdAt);
+
+            if (Number.isNaN(createdDate.getTime())) return false;
+
+            const dateKey = [
+                createdDate.getFullYear(),
+                String(createdDate.getMonth() + 1).padStart(2, "0"),
+                String(createdDate.getDate()).padStart(2, "0"),
+            ].join("-");
+
+            return (
+                dateKey >= dateRange.start &&
+                dateKey <= dateRange.end
+            );
+        });
+    }, [pullRequests, dateRange]);
+
     const stats = useMemo(() => {
-        return pullRequests.reduce(
+        return filteredPullRequests.reduce(
             (result, pr) => {
                 result.total += 1;
 
@@ -1121,19 +1472,23 @@ function Dashboard() {
             },
             { total: 0, open: 0, merged: 0, closed: 0 }
         );
-    }, [pullRequests]);
+    }, [filteredPullRequests]);
+
     const prAnalytics = useMemo(() => {
-        const draft = pullRequests.filter((pr) => pr.isDraft).length;
-        const merged = pullRequests.filter(
+        const draft = filteredPullRequests.filter(
+            (pr) => pr.isDraft
+        ).length;
+
+        const merged = filteredPullRequests.filter(
             (pr) => pr.state === "MERGED"
         ).length;
 
-        const completed = pullRequests.filter(
+        const completed = filteredPullRequests.filter(
             (pr) => pr.state === "MERGED" || pr.state === "CLOSED"
         ).length;
 
         const repositories = Object.values(
-            pullRequests.reduce((result, pr) => {
+            filteredPullRequests.reduce((result, pr) => {
                 if (!result[pr.repositoryId]) {
                     result[pr.repositoryId] = {
                         repositoryId: pr.repositoryId,
@@ -1161,13 +1516,13 @@ function Dashboard() {
 
         return {
             draft,
-            nonDraft: pullRequests.length - draft,
+            nonDraft: filteredPullRequests.length - draft,
             mergeRate: completed
                 ? Math.round((merged / completed) * 100)
                 : 0,
             repositories,
         };
-    }, [pullRequests]);
+    }, [filteredPullRequests]);
 
     return (
         <main className="relative min-h-screen overflow-hidden bg-slate-950 px-6 py-8 text-white sm:px-10">
@@ -1401,6 +1756,75 @@ function Dashboard() {
                     </div>
                 </section>
 
+                <div className="mt-12 flex justify-end">
+                    <button
+                        type="button"
+                        onClick={() => setShowWidgetSettings((current) => !current)}
+                        className="rounded-xl border border-white/10 bg-slate-900/70 px-4 py-2.5 text-sm font-medium text-slate-300 transition hover:border-indigo-400/40 hover:text-white"
+                    >
+                        {showWidgetSettings ? "Close Dashboard Settings" : "Customize Dashboard"}
+                    </button>
+                </div>
+
+                {showWidgetSettings && (
+                    <section className="mt-4 rounded-2xl border border-white/10 bg-slate-900/70 p-5">
+                        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h3 className="text-lg font-semibold">Customize Widgets</h3>
+                                <p className="mt-1 text-sm text-slate-400">
+                                    Choose which analytics sections to display and arrange their order.
+                                </p>
+                            </div>
+
+                            <button
+                                type="button"
+                                onClick={resetWidgets}
+                                className="rounded-lg border border-white/10 px-3 py-2 text-sm text-slate-300 transition hover:border-indigo-400/40 hover:text-white"
+                            >
+                                Reset Layout
+                            </button>
+                        </div>
+
+                        <div className="space-y-2">
+                            {widgets.map((widget, index) => (
+                                <div
+                                    key={widget.id}
+                                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-slate-950/50 p-3"
+                                >
+                                    <label className="flex items-center gap-3 text-sm text-slate-200">
+                                        <input
+                                            type="checkbox"
+                                            checked={widget.visible !== false}
+                                            onChange={() => toggleWidget(widget.id)}
+                                            className="h-4 w-4 accent-indigo-500"
+                                        />
+                                        {widget.label}
+                                    </label>
+
+                                    <div className="flex gap-2">
+                                        <button
+                                            type="button"
+                                            disabled={index === 0}
+                                            onClick={() => moveWidget(index, -1)}
+                                            className="rounded-lg border border-white/10 px-3 py-1.5 text-sm text-slate-300 disabled:opacity-30"
+                                        >
+                                            ↑
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={index === widgets.length - 1}
+                                            onClick={() => moveWidget(index, 1)}
+                                            className="rounded-lg border border-white/10 px-3 py-1.5 text-sm text-slate-300 disabled:opacity-30"
+                                        >
+                                            ↓
+                                        </button>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </section>
+                )}
+
                 {/* Dashboard overview */}
                 <section className="mt-16">
                     <div className="mb-6">
@@ -1470,30 +1894,109 @@ function Dashboard() {
                         </div>
                     ) : null}
                 </section>
-                <IssueAnalyticsOverview
-                    analytics={issueAnalytics}
-                    loading={loadingIssueAnalytics || loadingWorkspaces}
-                    error={issueAnalyticsError || workspaceError}
-                />
-                <PRAnalyticsOverview
-                    analytics={prAnalytics}
-                    stats={stats}
-                />
-                <RepositoryAnalyticsOverview
-                    analytics={repositoryAnalytics}
-                    loading={loadingRepositoryAnalytics || loadingWorkspaces}
-                    error={repositoryAnalyticsError || workspaceError}
-                />
-                {/* Pull request overview */}
-                <PullRequestOverview
-                    pullRequests={pullRequests}
-                    stats={stats}
-                    loading={loadingPullRequests || loadingWorkspaces}
-                    error={pullRequestError || workspaceError}
-                    partialErrors={partialErrors}
-                    hasRepositories={hasRepositories}
-                />
+                {widgets.map((widget) => {
+                    if (widget.visible === false) return null;
 
+                    switch (widget.id) {
+                        case "issues":
+                            return (
+                                <IssueAnalyticsOverview
+                                    key={widget.id}
+                                    analytics={issueAnalytics}
+                                    loading={loadingIssueAnalytics}
+                                    error={issueAnalyticsError}
+                                    dateRange={dateRange}
+                                />
+                            );
+
+                        case "pullRequests":
+                            return (
+                                <PRAnalyticsOverview
+                                    key={widget.id}
+                                    analytics={prAnalytics}
+                                    stats={stats}
+                                />
+                            );
+
+                        case "repositories":
+                            return (
+                                <RepositoryAnalyticsOverview
+                                    key={widget.id}
+                                    analytics={repositoryAnalytics}
+                                    loading={loadingRepositoryAnalytics || loadingWorkspaces}
+                                    error={repositoryAnalyticsError || workspaceError}
+                                />
+                            );
+
+                        case "languages":
+                            return (
+                                <LanguageDistributionOverview
+                                    key={widget.id}
+                                    distribution={repositoryAnalytics?.languageDistribution}
+                                    loading={loadingRepositoryAnalytics || loadingWorkspaces}
+                                    error={repositoryAnalyticsError || workspaceError}
+                                />
+                            );
+
+                        case "activity":
+                            return (
+                                <ActivityTrends
+                                    key={widget.id}
+                                    issueAnalytics={issueAnalytics}
+                                    issueAnalyticsError={issueAnalyticsError || ""}
+                                    pullRequests={pullRequests}
+                                    commitActivities={commitActivities}
+                                    loading={
+                                        loadingIssueAnalytics ||
+                                        loadingPullRequests ||
+                                        loadingWorkspaces
+                                    }
+                                    pullRequestError={pullRequestError}
+                                    partialPullRequestErrors={partialErrors}
+                                    commitActivityFailures={commitActivityFailures}
+                                    commitActivityProcessing={commitActivityProcessing}
+                                    activityPeriod={activityPeriod}
+                                    setActivityPeriod={setActivityPeriod}
+                                    customStart={customStart}
+                                    setCustomStart={setCustomStart}
+                                    customEnd={customEnd}
+                                    setCustomEnd={setCustomEnd}
+                                    dateRange={dateRange}
+                                />
+                            );
+
+                        case "resolution":
+                            return (
+                                <ResolutionAnalysis
+                                    key={widget.id}
+                                    issueAnalytics={issueAnalytics}
+                                    pullRequests={pullRequests}
+                                    dateRange={dateRange}
+                                    loading={loadingIssueAnalytics || loadingPullRequests}
+                                    issueError={issueAnalyticsError}
+                                    pullRequestError={pullRequestError}
+                                    partialIssueErrors={issueAnalytics?.failedCount || 0}
+                                    partialPullRequestErrors={partialErrors}
+                                />
+                            );
+
+                        case "pullRequestOverview":
+                            return (
+                                <PullRequestOverview
+                                    key={widget.id}
+                                    pullRequests={pullRequests}
+                                    stats={stats}
+                                    loading={loadingPullRequests || loadingWorkspaces}
+                                    error={pullRequestError || workspaceError}
+                                    partialErrors={partialErrors}
+                                    hasRepositories={hasRepositories}
+                                />
+                            );
+
+                        default:
+                            return null;
+                    }
+                })}
                 {/* Quick start */}
                 <section className="mt-16 pb-10 lg:mt-20">
                     <h3
