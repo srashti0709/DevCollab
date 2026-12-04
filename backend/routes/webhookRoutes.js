@@ -5,7 +5,7 @@ import {
     recordGitHubWebhookDelivery,
     updateGitHubWebhookDeliveryStatus,
 } from "../utils/githubWebhookDelivery.js";
-import { processGitHubWebhookEvent } from "../utils/githubWebhookProcessor.js";
+import githubWebhookQueue from "../queues/githubWebhookQueue.js";
 
 const router = express.Router();
 
@@ -43,18 +43,13 @@ router.post(
             }
 
             try {
-                await processGitHubWebhookEvent({
+                await githubWebhookQueue.add("process-webhook", {
                     eventType: event.eventType,
                     deliveryId: event.deliveryId,
                     payload: event.payload,
                     installationId: result.delivery?.installationId ?? null,
                 });
-
-                await updateGitHubWebhookDeliveryStatus({
-                    deliveryId: event.deliveryId,
-                    status: "PROCESSED",
-                });
-            } catch (processingError) {
+            } catch (queueError) {
                 try {
                     await updateGitHubWebhookDeliveryStatus({
                         deliveryId: event.deliveryId,
@@ -67,12 +62,12 @@ router.post(
                     );
                 }
 
-                throw processingError;
+                throw queueError;
             }
 
             return res.status(202).json({
                 success: true,
-                message: "Webhook delivery processed successfully.",
+                message: "Webhook delivery queued successfully.",
                 duplicate: false,
             });
         } catch (error) {

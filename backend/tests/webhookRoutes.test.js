@@ -5,11 +5,11 @@ import crypto from "node:crypto";
 const {
     recordDelivery,
     updateDeliveryStatus,
-    processEvent,
+    addJob,
 } = vi.hoisted(() => ({
     recordDelivery: vi.fn(),
     updateDeliveryStatus: vi.fn(),
-    processEvent: vi.fn(),
+    addJob: vi.fn(),
 }));
 
 vi.mock("../utils/githubWebhookDelivery.js", () => ({
@@ -17,8 +17,10 @@ vi.mock("../utils/githubWebhookDelivery.js", () => ({
     updateGitHubWebhookDeliveryStatus: updateDeliveryStatus,
 }));
 
-vi.mock("../utils/githubWebhookProcessor.js", () => ({
-    processGitHubWebhookEvent: processEvent,
+vi.mock("../queues/githubWebhookQueue.js", () => ({
+    default: {
+        add: addJob,
+    },
 }));
 
 import app from "../app.js";
@@ -65,11 +67,11 @@ describe("GitHub Webhook Route", () => {
             },
         });
 
-        processEvent.mockResolvedValue({ processed: true });
+        addJob.mockResolvedValue({ id: deliveryId });
         updateDeliveryStatus.mockResolvedValue({});
     });
 
-    it("should process a valid supported webhook", async () => {
+    it("should enqueue a valid supported webhook", async () => {
         const body = createIssueBody();
 
         const response = await sendWebhook(body);
@@ -77,29 +79,25 @@ describe("GitHub Webhook Route", () => {
         expect(response.status).toBe(202);
         expect(response.body).toEqual({
             success: true,
-            message: "Webhook delivery processed successfully.",
+            message: "Webhook delivery queued successfully.",
             duplicate: false,
         });
 
         expect(recordDelivery).toHaveBeenCalledOnce();
-
-        expect(processEvent).toHaveBeenCalledWith({
-            eventType: "issues",
-            deliveryId,
-            payload: JSON.parse(body),
-            installationId: "installation-uuid",
-        });
-
-        expect(updateDeliveryStatus).toHaveBeenCalledWith({
-            deliveryId,
-            status: "PROCESSED",
-        });
+        expect(addJob).toHaveBeenCalledWith(
+            "process-webhook",
+            {
+                eventType: "issues",
+                deliveryId,
+                payload: JSON.parse(body),
+                installationId: "installation-uuid",
+            }
+        );
+        expect(updateDeliveryStatus).not.toHaveBeenCalled();
     });
 
-    it("should mark a delivery as failed when processing fails", async () => {
-        processEvent.mockRejectedValue(
-            new Error("Processing failed")
-        );
+    it("should mark a delivery as failed when queue submission fails", async () => {
+        addJob.mockRejectedValue(new Error("Queue unavailable"));
 
         const response = await sendWebhook(createIssueBody());
 
@@ -120,7 +118,7 @@ describe("GitHub Webhook Route", () => {
         expect(response.status).toBe(202);
         expect(response.body.success).toBe(true);
         expect(recordDelivery).not.toHaveBeenCalled();
-        expect(processEvent).not.toHaveBeenCalled();
+        expect(addJob).not.toHaveBeenCalled();
     });
 
     it("should ignore duplicate deliveries", async () => {
@@ -133,7 +131,7 @@ describe("GitHub Webhook Route", () => {
 
         expect(response.status).toBe(202);
         expect(response.body.duplicate).toBe(true);
-        expect(processEvent).not.toHaveBeenCalled();
+        expect(addJob).not.toHaveBeenCalled();
         expect(updateDeliveryStatus).not.toHaveBeenCalled();
     });
 
@@ -151,6 +149,7 @@ describe("GitHub Webhook Route", () => {
         expect(response.status).toBe(401);
         expect(response.body.success).toBe(false);
         expect(recordDelivery).not.toHaveBeenCalled();
+        expect(addJob).not.toHaveBeenCalled();
     });
 
     it("should reject a webhook without a signature", async () => {
@@ -164,5 +163,6 @@ describe("GitHub Webhook Route", () => {
         expect(response.status).toBe(401);
         expect(response.body.success).toBe(false);
         expect(recordDelivery).not.toHaveBeenCalled();
+        expect(addJob).not.toHaveBeenCalled();
     });
 });
