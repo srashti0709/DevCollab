@@ -1,3 +1,4 @@
+
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const {
@@ -9,6 +10,7 @@ const {
     upsertPullRequest,
     findContributor,
     createContributionEvents,
+    findWorkspaceConnections,
 } = vi.hoisted(() => ({
     findRepository: vi.fn(),
     updateRepository: vi.fn(),
@@ -18,6 +20,7 @@ const {
     upsertPullRequest: vi.fn(),
     findContributor: vi.fn(),
     createContributionEvents: vi.fn(),
+    findWorkspaceConnections: vi.fn(),
 }));
 
 vi.mock("../config/prisma.js", () => ({
@@ -40,10 +43,18 @@ vi.mock("../config/prisma.js", () => ({
         contributionEvent: {
             createMany: createContributionEvents,
         },
+        workspaceRepository: {
+            findMany: findWorkspaceConnections,
+        },
     },
 }));
 
+vi.mock("../utils/redisCache.js", () => ({
+    deleteCachedValue: vi.fn().mockResolvedValue(undefined),
+}));
+
 import { processGitHubWebhookEvent } from "../utils/githubWebhookProcessor.js";
+import { deleteCachedValue } from "../utils/redisCache.js";
 
 describe("GitHub Webhook Processor", () => {
     beforeEach(() => {
@@ -57,6 +68,8 @@ describe("GitHub Webhook Processor", () => {
         upsertPullRequest.mockResolvedValue({ id: "pr-uuid" });
         createContributionEvents.mockResolvedValue({ count: 1 });
         updateRepository.mockResolvedValue({});
+        findWorkspaceConnections.mockResolvedValue([]);
+        deleteCachedValue.mockResolvedValue(undefined);
     });
 
     it("should ignore events from unknown installations", async () => {
@@ -255,5 +268,46 @@ describe("GitHub Webhook Processor", () => {
             ],
             skipDuplicates: true,
         });
+    });
+
+    it("should invalidate dashboard caches for connected workspaces", async () => {
+        findWorkspaceConnections.mockResolvedValue([
+            { workspaceId: "workspace-1" },
+            { workspaceId: "workspace-2" },
+        ]);
+
+        await processGitHubWebhookEvent({
+            eventType: "repository",
+            deliveryId: "delivery-7",
+            installationId: "installation-uuid",
+            payload: {
+                action: "edited",
+                repository: {
+                    id: 98765,
+                    name: "updated-repo",
+                    full_name: "owner/updated-repo",
+                    html_url: "https://github.com/owner/updated-repo",
+                },
+            },
+        });
+        expect(updateRepository).toHaveBeenCalledWith({
+            where: { id: "repository-uuid" },
+            data: {
+                lastSyncedAt: expect.any(Date),
+            },
+        });
+
+        expect(findWorkspaceConnections).toHaveBeenCalledWith({
+            where: { repositoryId: "repository-uuid" },
+            select: { workspaceId: true },
+        });
+
+        expect(deleteCachedValue).toHaveBeenCalledTimes(2);
+        expect(deleteCachedValue).toHaveBeenCalledWith(
+            "dashboard:overview:workspace-1"
+        );
+        expect(deleteCachedValue).toHaveBeenCalledWith(
+            "dashboard:overview:workspace-2"
+        );
     });
 });

@@ -1,5 +1,17 @@
 import prisma from "../config/prisma.js";
+import { deleteCachedValue } from "./redisCache.js";
+const invalidateRepositoryDashboardCache = async (repositoryId) => {
+    const workspaceConnections = await prisma.workspaceRepository.findMany({
+        where: { repositoryId },
+        select: { workspaceId: true },
+    });
 
+    await Promise.all(
+        workspaceConnections.map(({ workspaceId }) =>
+            deleteCachedValue(`dashboard:overview:${workspaceId}`)
+        )
+    );
+};
 const toBigInt = (value) => {
     if (
         (typeof value !== "string" && typeof value !== "number") ||
@@ -273,14 +285,18 @@ export const processGitHubWebhookEvent = async ({
             deliveryId,
         });
     }
-
     if (eventType === "pull_request") {
-        await processPullRequestEvent({
-            repository,
-            payload,
-            deliveryId,
-        });
+        await processPullRequestEvent({ repository, payload, deliveryId });
     }
+
+    await prisma.repository.update({
+        where: { id: repository.id },
+        data: {
+            lastSyncedAt: new Date(),
+        },
+    });
+
+    await invalidateRepositoryDashboardCache(repository.id);
 
     return { processed: true };
 };

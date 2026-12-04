@@ -2,6 +2,10 @@
 import prisma from "../config/prisma.js";
 import { createGitHubInstallationOctokit } from "../config/githubApp.js";
 import { ensurePersonalWorkspace } from "../utils/personalWorkspace.js";
+import {
+    getCachedValue,
+    setCachedValue,
+} from "../utils/redisCache.js";
 
 export const getPersonalWorkspace = async (req, res) => {
     try {
@@ -701,6 +705,14 @@ export const fetchDashboardOverview = async (req, res) => {
             req.params.workspaceId ||
             (await ensurePersonalWorkspace(req.userId)).id;
 
+        const cacheKey = `dashboard:overview:${workspaceId}`;
+
+        const cachedOverview = await getCachedValue(cacheKey);
+
+        if (cachedOverview) {
+            return res.status(200).json(cachedOverview);
+        }
+
         const connections = await prisma.workspaceRepository.findMany({
             where: {
                 workspaceId,
@@ -730,7 +742,7 @@ export const fetchDashboardOverview = async (req, res) => {
         );
 
         if (repositoryIds.length === 0) {
-            return res.status(200).json({
+            const response = {
                 success: true,
                 overview: {
                     totalRepositories: 0,
@@ -742,7 +754,11 @@ export const fetchDashboardOverview = async (req, res) => {
                     totalContributors: 0,
                 },
                 repositories: [],
-            });
+            };
+
+            await setCachedValue(cacheKey, response, 60);
+
+            return res.status(200).json(response);
         }
 
         const [
@@ -787,7 +803,7 @@ export const fetchDashboardOverview = async (req, res) => {
             }),
         ]);
 
-        return res.status(200).json({
+        const response = {
             success: true,
             overview: {
                 totalRepositories: repositoryIds.length,
@@ -801,7 +817,11 @@ export const fetchDashboardOverview = async (req, res) => {
             repositories: connections.map(
                 (connection) => connection.repository
             ),
-        });
+        };
+
+        await setCachedValue(cacheKey, response, 60);
+
+        return res.status(200).json(response);
     } catch (error) {
         console.error("Fetching dashboard overview failed:", error.message);
 
@@ -811,7 +831,6 @@ export const fetchDashboardOverview = async (req, res) => {
         });
     }
 };
-
 export const fetchWorkspaceRepositoryAnalytics = async (req, res) => {
     try {
         const { workspaceId } = req.params;
