@@ -7,6 +7,7 @@ import cors from "cors";
 import githubRoutes from "./routes/githubRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
 import sessionStore from "./config/sessionStore.js";
+import webhookRoutes from "./routes/webhookRoutes.js";
 
 const app = express();
 
@@ -34,6 +35,7 @@ app.use(
         credentials: true,
     })
 );
+app.use("/api/v1/webhooks", webhookRoutes);
 
 app.use(express.json());
 
