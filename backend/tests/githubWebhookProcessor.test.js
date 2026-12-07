@@ -9,7 +9,9 @@ const {
     findPullRequest,
     upsertPullRequest,
     findContributor,
+    upsertContributor,
     createContributionEvents,
+    findPullRequestByNumber,
     findWorkspaceConnections,
 } = vi.hoisted(() => ({
     findRepository: vi.fn(),
@@ -19,7 +21,9 @@ const {
     findPullRequest: vi.fn(),
     upsertPullRequest: vi.fn(),
     findContributor: vi.fn(),
+    upsertContributor: vi.fn(),
     createContributionEvents: vi.fn(),
+    findPullRequestByNumber: vi.fn(),
     findWorkspaceConnections: vi.fn(),
 }));
 
@@ -36,9 +40,11 @@ vi.mock("../config/prisma.js", () => ({
         pullRequest: {
             findUnique: findPullRequest,
             upsert: upsertPullRequest,
+            findFirst: findPullRequestByNumber,
         },
         contributor: {
             findUnique: findContributor,
+            upsert: upsertContributor,
         },
         contributionEvent: {
             createMany: createContributionEvents,
@@ -66,9 +72,11 @@ describe("GitHub Webhook Processor", () => {
         findContributor.mockResolvedValue({ id: "contributor-uuid" });
         upsertIssue.mockResolvedValue({ id: "issue-uuid" });
         upsertPullRequest.mockResolvedValue({ id: "pr-uuid" });
+        upsertContributor.mockResolvedValue({ id: "contributor-uuid" });
         createContributionEvents.mockResolvedValue({ count: 1 });
         updateRepository.mockResolvedValue({});
         findWorkspaceConnections.mockResolvedValue([]);
+        findPullRequestByNumber.mockResolvedValue({ id: "pr-uuid" });
         deleteCachedValue.mockResolvedValue(undefined);
     });
 
@@ -118,7 +126,11 @@ describe("GitHub Webhook Processor", () => {
                     created_at: "2026-12-04T10:00:00Z",
                     updated_at: "2026-12-04T10:00:00Z",
                 },
-                sender: { id: 12345 },
+                sender: {
+                    id: 12345,
+                    login: "developer",
+                    avatar_url: "https://example.com/avatar.png",
+                },
             },
         });
 
@@ -137,6 +149,20 @@ describe("GitHub Webhook Processor", () => {
                 }),
             })
         );
+
+        expect(upsertContributor).toHaveBeenCalledWith({
+            where: { githubUserId: 12345n },
+            create: {
+                githubUserId: 12345n,
+                githubUsername: "developer",
+                avatarUrl: "https://example.com/avatar.png",
+            },
+            update: {
+                githubUsername: "developer",
+                avatarUrl: "https://example.com/avatar.png",
+            },
+            select: { id: true },
+        });
 
         expect(createContributionEvents).toHaveBeenCalledWith({
             data: [
@@ -171,7 +197,10 @@ describe("GitHub Webhook Processor", () => {
                     base: { ref: "main" },
                     head: { ref: "feature" },
                 },
-                sender: { id: 12345 },
+                sender: {
+                    id: 12345,
+                    login: "developer",
+                },
             },
         });
 
@@ -196,6 +225,145 @@ describe("GitHub Webhook Processor", () => {
                 expect.objectContaining({
                     eventType: "pull_request.merged",
                     githubEventId: "delivery-4",
+                    pullRequestId: "pr-uuid",
+                    contributorId: "contributor-uuid",
+                }),
+            ],
+            skipDuplicates: true,
+        });
+    });
+
+    it("should record comments on existing issues", async () => {
+        findIssue.mockResolvedValue({
+            id: "issue-uuid",
+            repositoryId: "repository-uuid",
+        });
+
+        const result = await processGitHubWebhookEvent({
+            eventType: "issue_comment",
+            deliveryId: "delivery-comment-1",
+            installationId: "installation-uuid",
+            payload: {
+                action: "created",
+                repository: { id: 98765 },
+                issue: {
+                    id: 111222,
+                    number: 1,
+                },
+                comment: {
+                    id: 333444,
+                    created_at: "2026-12-07T10:00:00Z",
+                },
+                sender: {
+                    id: 12345,
+                    login: "developer",
+                },
+            },
+        });
+
+        expect(result.processed).toBe(true);
+
+        expect(createContributionEvents).toHaveBeenCalledWith({
+            data: [
+                expect.objectContaining({
+                    repositoryId: "repository-uuid",
+                    contributorId: "contributor-uuid",
+                    eventType: "issue_comment.created",
+                    githubEventId: "delivery-comment-1",
+                    issueId: "issue-uuid",
+                    pullRequestId: null,
+                }),
+            ],
+            skipDuplicates: true,
+        });
+    });
+
+    it("should create a missing issue before recording its comment", async () => {
+        findIssue.mockResolvedValue(null);
+
+        const result = await processGitHubWebhookEvent({
+            eventType: "issue_comment",
+            deliveryId: "delivery-comment-3",
+            installationId: "installation-uuid",
+            payload: {
+                action: "created",
+                repository: { id: 98765 },
+                issue: {
+                    id: 111222,
+                    number: 8,
+                    title: "DevCollab Webhook Integration Test",
+                    state: "open",
+                    user: { login: "developer" },
+                    assignees: [],
+                    created_at: "2026-12-07T10:00:00Z",
+                },
+                comment: {
+                    id: 333555,
+                    created_at: "2026-12-07T10:05:00Z",
+                },
+                sender: {
+                    id: 12345,
+                    login: "developer",
+                },
+            },
+        });
+
+        expect(result.processed).toBe(true);
+        expect(upsertIssue).toHaveBeenCalled();
+
+        expect(createContributionEvents).toHaveBeenCalledWith({
+            data: [
+                expect.objectContaining({
+                    contributorId: "contributor-uuid",
+                    eventType: "issue_comment.created",
+                    githubEventId: "delivery-comment-3",
+                    issueId: "issue-uuid",
+                }),
+            ],
+            skipDuplicates: true,
+        });
+    });
+
+    it("should record comments on existing pull requests", async () => {
+        findPullRequestByNumber.mockResolvedValue({
+            id: "pr-uuid",
+        });
+
+        const result = await processGitHubWebhookEvent({
+            eventType: "issue_comment",
+            deliveryId: "delivery-comment-2",
+            installationId: "installation-uuid",
+            payload: {
+                action: "created",
+                repository: { id: 98765 },
+                issue: {
+                    id: 555666,
+                    number: 5,
+                    pull_request: {
+                        url: "https://api.github.com/repos/owner/repo/pulls/5",
+                    },
+                },
+                comment: {
+                    id: 777888,
+                    created_at: "2026-12-07T11:00:00Z",
+                },
+                sender: {
+                    id: 12345,
+                    login: "developer",
+                },
+            },
+        });
+
+        expect(result.processed).toBe(true);
+
+        expect(createContributionEvents).toHaveBeenCalledWith({
+            data: [
+                expect.objectContaining({
+                    repositoryId: "repository-uuid",
+                    contributorId: "contributor-uuid",
+                    eventType: "issue_comment.created",
+                    githubEventId: "delivery-comment-2",
+                    issueId: null,
                     pullRequestId: "pr-uuid",
                 }),
             ],
@@ -239,9 +407,7 @@ describe("GitHub Webhook Processor", () => {
         });
     });
 
-    it("should not create contribution records for unknown contributors", async () => {
-        findContributor.mockResolvedValue(null);
-
+    it("should skip contributor linking when sender details are missing", async () => {
         await processGitHubWebhookEvent({
             eventType: "issues",
             deliveryId: "delivery-6",
@@ -259,6 +425,8 @@ describe("GitHub Webhook Processor", () => {
                 sender: { id: 12345 },
             },
         });
+
+        expect(upsertContributor).not.toHaveBeenCalled();
 
         expect(createContributionEvents).toHaveBeenCalledWith({
             data: [
@@ -290,6 +458,7 @@ describe("GitHub Webhook Processor", () => {
                 },
             },
         });
+
         expect(updateRepository).toHaveBeenCalledWith({
             where: { id: "repository-uuid" },
             data: {

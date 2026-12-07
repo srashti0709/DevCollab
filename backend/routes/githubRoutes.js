@@ -57,6 +57,9 @@ import {
     compareContributors,
     fetchContributionTimeline,
 } from "../controllers/githubContributorController.js";
+import {
+    fetchWorkspaceSyncMonitoring,
+} from "../controllers/syncMonitoringController.js";
 
 const router = Router();
 
@@ -109,6 +112,12 @@ router.get(
     requireAuth,
     requireWorkspaceMember,
     fetchDashboardOverview
+);
+router.get(
+    "/workspaces/:workspaceId/sync-status",
+    requireAuth,
+    requireWorkspaceMember,
+    fetchWorkspaceSyncMonitoring
 );
 // Available repositories
 router.get(

@@ -991,6 +991,10 @@ function Dashboard() {
     const [overview, setOverview] = useState(null);
     const [loadingOverview, setLoadingOverview] = useState(false);
     const [overviewError, setOverviewError] = useState("");
+    const [syncMonitoring, setSyncMonitoring] = useState(null);
+    const [loadingSyncMonitoring, setLoadingSyncMonitoring] = useState(false);
+    const [syncMonitoringError, setSyncMonitoringError] = useState("");
+    const [refreshingSyncMonitoring, setRefreshingSyncMonitoring] = useState(false);
 
     const [pullRequests, setPullRequests] = useState([]);
     const [loadingPullRequests, setLoadingPullRequests] = useState(true);
@@ -1017,12 +1021,23 @@ function Dashboard() {
         { id: "activity", label: "Activity Trends" },
         { id: "resolution", label: "Resolution Analysis" },
         { id: "pullRequestOverview", label: "Pull Request Overview" },
+        { id: "syncMonitoring", label: "Sync Monitoring" },
     ];
 
     const [widgets, setWidgets] = useState(() => {
         try {
             const saved = localStorage.getItem("devcollab-dashboard-widgets");
-            return saved ? JSON.parse(saved) : defaultWidgets;
+            if (!saved) return defaultWidgets;
+
+            const savedWidgets = JSON.parse(saved);
+            const existingIds = savedWidgets.map((widget) => widget.id);
+
+            return [
+                ...savedWidgets,
+                ...defaultWidgets.filter(
+                    (widget) => !existingIds.includes(widget.id)
+                ),
+            ];
         } catch {
             return defaultWidgets;
         }
@@ -1435,6 +1450,80 @@ function Dashboard() {
             cancelled = true;
         };
     }, [selectedWorkspaceId]);
+    useEffect(() => {
+        if (!selectedWorkspaceId) return;
+
+        let cancelled = false;
+
+        const loadSyncMonitoring = async () => {
+            setLoadingSyncMonitoring(true);
+            setSyncMonitoringError("");
+
+            try {
+                const response = await fetch(
+                    `/api/github/workspaces/${selectedWorkspaceId}/sync-status`,
+                    { credentials: "include" }
+                );
+
+                const data = await response.json();
+
+                if (!response.ok || !data.success) {
+                    throw new Error(
+                        data.message || "Unable to load sync monitoring."
+                    );
+                }
+
+                if (!cancelled) {
+                    setSyncMonitoring(data.monitoring);
+                }
+            } catch (error) {
+                if (!cancelled) {
+                    setSyncMonitoringError(
+                        error.message || "Unable to load sync monitoring."
+                    );
+                }
+            } finally {
+                if (!cancelled) {
+                    setLoadingSyncMonitoring(false);
+                }
+            }
+        };
+
+        loadSyncMonitoring();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [selectedWorkspaceId]);
+    const refreshSyncMonitoring = async () => {
+        if (!selectedWorkspaceId) return;
+
+        setRefreshingSyncMonitoring(true);
+        setSyncMonitoringError("");
+
+        try {
+            const response = await fetch(
+                `/api/github/workspaces/${selectedWorkspaceId}/sync-status`,
+                { credentials: "include" }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok || !data.success) {
+                throw new Error(
+                    data.message || "Unable to refresh sync monitoring."
+                );
+            }
+
+            setSyncMonitoring(data.monitoring);
+        } catch (error) {
+            setSyncMonitoringError(
+                error.message || "Unable to refresh sync monitoring."
+            );
+        } finally {
+            setRefreshingSyncMonitoring(false);
+        }
+    };
 
     const filteredPullRequests = useMemo(() => {
         if (!dateRange) return [];
@@ -1991,6 +2080,217 @@ function Dashboard() {
                                     partialErrors={partialErrors}
                                     hasRepositories={hasRepositories}
                                 />
+                            );
+
+
+                        case "syncMonitoring":
+                            return (
+                                <section
+                                    key={widget.id}
+                                    className="mt-8 rounded-3xl border border-white/10 bg-slate-900/70 p-5 shadow-xl sm:p-7"
+                                >
+                                    {/* Header */}
+                                    <div className="flex flex-col justify-between gap-5 border-b border-white/10 pb-6 sm:flex-row sm:items-center">
+                                        <div>
+                                            <div className="flex items-center gap-3">
+                                                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-500/10 text-indigo-300">
+                                                    <span className="text-xl">↻</span>
+                                                </div>
+                                                <div>
+                                                    <h2 className="text-xl font-bold tracking-tight text-white">
+                                                        Sync Monitoring
+                                                    </h2>
+                                                    <p className="mt-1 text-sm text-slate-400">
+                                                        Repository synchronization and webhook health
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <button
+                                            type="button"
+                                            onClick={refreshSyncMonitoring}
+                                            disabled={refreshingSyncMonitoring || loadingSyncMonitoring}
+                                            className="inline-flex items-center justify-center gap-2 rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-5 py-2.5 text-sm font-semibold text-indigo-300 transition hover:bg-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                                        >
+                                            <span>{refreshingSyncMonitoring ? "↻" : "⟳"}</span>
+                                            {refreshingSyncMonitoring ? "Refreshing..." : "Refresh Status"}
+                                        </button>
+                                    </div>
+
+                                    {loadingSyncMonitoring && !syncMonitoring ? (
+                                        <p className="py-12 text-center text-sm text-slate-400">
+                                            Loading sync monitoring...
+                                        </p>
+                                    ) : syncMonitoringError ? (
+                                        <p className="mt-6 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-300">
+                                            {syncMonitoringError}
+                                        </p>
+                                    ) : syncMonitoring ? (
+                                        <div className="mt-7 space-y-9">
+
+                                            {/* Delivery Summary */}
+                                            <div>
+                                                <div className="mb-4">
+                                                    <h3 className="text-base font-semibold text-white">
+                                                        Webhook Overview
+                                                    </h3>
+                                                    <p className="mt-1 text-xs text-slate-500">
+                                                        Counts from the 20 most recent installation-scoped deliveries
+                                                    </p>
+                                                </div>
+
+                                                <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+                                                    {[
+                                                        {
+                                                            label: "Recent Deliveries",
+                                                            value: syncMonitoring.webhookDeliveries.summary.total,
+                                                            color: "text-white",
+                                                            accent: "border-white/10",
+                                                        },
+                                                        {
+                                                            label: "Received",
+                                                            value: syncMonitoring.webhookDeliveries.summary.received,
+                                                            color: "text-amber-300",
+                                                            accent: "border-amber-400/20",
+                                                        },
+                                                        {
+                                                            label: "Processed",
+                                                            value: syncMonitoring.webhookDeliveries.summary.processed,
+                                                            color: "text-emerald-300",
+                                                            accent: "border-emerald-400/20",
+                                                        },
+                                                        {
+                                                            label: "Failed",
+                                                            value: syncMonitoring.webhookDeliveries.summary.failed,
+                                                            color: "text-red-300",
+                                                            accent: "border-red-400/20",
+                                                        },
+                                                    ].map((item) => (
+                                                        <div
+                                                            key={item.label}
+                                                            className={`rounded-2xl border ${item.accent} bg-slate-950/60 p-5 transition hover:bg-slate-950/90`}
+                                                        >
+                                                            <p className="text-xs font-medium text-slate-400">
+                                                                {item.label}
+                                                            </p>
+                                                            <p className={`mt-3 text-3xl font-bold tracking-tight ${item.color}`}>
+                                                                {item.value}
+                                                            </p>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+
+                                            {/* Repository Status */}
+                                            <div>
+                                                <div className="mb-4">
+                                                    <h3 className="text-base font-semibold text-white">
+                                                        Repository Sync Status
+                                                    </h3>
+                                                    <p className="mt-1 text-xs text-slate-500">
+                                                        Latest successfully processed webhook event for each repository
+                                                    </p>
+                                                </div>
+
+                                                {syncMonitoring.repositories.length === 0 ? (
+                                                    <div className="rounded-2xl border border-dashed border-white/10 bg-slate-950/40 p-8 text-center">
+                                                        <p className="text-sm text-slate-400">
+                                                            No repositories connected to this workspace.
+                                                        </p>
+                                                    </div>
+                                                ) : (
+                                                    <div className="grid gap-4 md:grid-cols-2">
+                                                        {syncMonitoring.repositories.map((repository) => (
+                                                            <div
+                                                                key={repository.id}
+                                                                className="rounded-2xl border border-white/10 bg-slate-950/50 p-5 transition hover:border-indigo-400/30"
+                                                            >
+                                                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                                                    <div className="min-w-0">
+                                                                        <p className="break-all text-sm font-semibold text-white">
+                                                                            {repository.fullName}
+                                                                        </p>
+                                                                        <p className="mt-2 text-xs text-slate-500">
+                                                                            Last event processed
+                                                                        </p>
+                                                                        <p className="mt-1 text-sm text-slate-300">
+                                                                            {repository.lastSyncedAt
+                                                                                ? new Date(repository.lastSyncedAt).toLocaleString()
+                                                                                : "No webhook activity yet"}
+                                                                        </p>
+                                                                    </div>
+
+                                                                    <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${repository.lastSyncedAt
+                                                                        ? "bg-emerald-500/10 text-emerald-300"
+                                                                        : "bg-amber-500/10 text-amber-300"
+                                                                        }`}>
+                                                                        {repository.lastSyncedAt
+                                                                            ? "Updated"
+                                                                            : "Awaiting Event"}
+                                                                    </span>
+                                                                </div>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
+
+                                            {/* Recent Deliveries */}
+                                            <div>
+                                                <div className="mb-4">
+                                                    <h3 className="text-base font-semibold text-white">
+                                                        Recent Webhook Deliveries
+                                                    </h3>
+                                                    <p className="mt-1 text-xs text-slate-500">
+                                                        Installation-scoped records; these may include other repositories under the same installation.
+                                                    </p>
+                                                </div>
+
+                                                {syncMonitoring.webhookDeliveries.recent.length === 0 ? (
+                                                    <div className="rounded-2xl border border-dashed border-white/10 bg-slate-950/40 px-5 py-10 text-center">
+                                                        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-slate-800 text-xl text-slate-400">
+                                                            ↻
+                                                        </div>
+                                                        <p className="text-sm font-medium text-slate-300">
+                                                            No webhook deliveries yet
+                                                        </p>
+                                                        <p className="mt-1 text-xs text-slate-500">
+                                                            Delivery activity will appear here when GitHub sends events.
+                                                        </p>
+                                                    </div>
+                                                ) : (
+                                                    <div className="space-y-3">
+                                                        {syncMonitoring.webhookDeliveries.recent.map((delivery) => (
+                                                            <div
+                                                                key={delivery.githubDeliveryId}
+                                                                className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-slate-950/50 p-4"
+                                                            >
+                                                                <div>
+                                                                    <p className="text-sm font-semibold text-white">
+                                                                        {delivery.eventType}
+                                                                    </p>
+                                                                    <p className="mt-1 text-xs text-slate-500">
+                                                                        {new Date(delivery.receivedAt).toLocaleString()}
+                                                                    </p>
+                                                                </div>
+
+                                                                <span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${delivery.status === "PROCESSED"
+                                                                    ? "bg-emerald-500/10 text-emerald-300"
+                                                                    : delivery.status === "FAILED"
+                                                                        ? "bg-red-500/10 text-red-300"
+                                                                        : "bg-amber-500/10 text-amber-300"
+                                                                    }`}>
+                                                                    {delivery.status}
+                                                                </span>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+                                    ) : null}
+                                </section>
                             );
 
                         default:

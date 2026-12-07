@@ -92,7 +92,7 @@ describe("GitHub Webhook Event Parser", () => {
             )
         ).toThrow("Webhook payload must be a JSON object.");
     });
-        it("should reject an issues event without an installation", () => {
+    it("should reject an issues event without an installation", () => {
         expect(() =>
             parseGitHubWebhookEvent(
                 createHeaders("issues"),
@@ -147,5 +147,59 @@ describe("GitHub Webhook Event Parser", () => {
                 })
             )
         ).toThrow("Invalid GitHub installation ID.");
+    });
+    it("should parse a supported issue_comment event", () => {
+        const result = parseGitHubWebhookEvent(
+            createHeaders("issue_comment"),
+            createBody({
+                action: "created",
+                installation: { id: 123456 },
+                repository: { id: 987654 },
+                issue: {
+                    id: 111222,
+                    number: 1,
+                    title: "Example issue",
+                },
+                comment: {
+                    id: 333444,
+                },
+            })
+        );
+
+        expect(result.eventType).toBe("issue_comment");
+        expect(result.action).toBe("created");
+        expect(result.supported).toBe(true);
+    });
+
+    it("should reject an issue_comment event without an issue", () => {
+        expect(() =>
+            parseGitHubWebhookEvent(
+                createHeaders("issue_comment"),
+                createBody({
+                    action: "created",
+                    installation: { id: 123456 },
+                    repository: { id: 987654 },
+                    comment: { id: 333444 },
+                })
+            )
+        ).toThrow("Invalid GitHub issue comment payload.");
+    });
+
+    it("should reject an issue_comment event with an invalid comment ID", () => {
+        expect(() =>
+            parseGitHubWebhookEvent(
+                createHeaders("issue_comment"),
+                createBody({
+                    action: "created",
+                    installation: { id: 123456 },
+                    repository: { id: 987654 },
+                    issue: {
+                        id: 111222,
+                        number: 1,
+                    },
+                    comment: { id: "invalid" },
+                })
+            )
+        ).toThrow("Invalid GitHub issue comment payload.");
     });
 });

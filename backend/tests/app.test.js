@@ -21,4 +21,12 @@ describe("Backend API", () => {
     expect(response.status).toBe(401);
     expect(response.body.success).toBe(false);
   });
+  it("should reject unauthenticated requests to the workspace sync monitoring endpoint", async () => {
+    const response = await request(app).get(
+      "/api/github/workspaces/11111111-1111-4111-8111-111111111111/sync-status"
+    );
+
+    expect(response.status).toBe(401);
+    expect(response.body.success).toBe(false);
+  });
 });

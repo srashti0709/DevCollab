@@ -1,11 +1,11 @@
 const SUPPORTED_WEBHOOK_EVENTS = new Set([
     "issues",
+    "issue_comment",
     "pull_request",
     "repository",
     "installation",
     "installation_repositories",
 ]);
-
 const isValidGitHubId = (value) => {
     if (typeof value === "string") {
         return /^\d+$/.test(value) && BigInt(value) > 0n;
@@ -70,6 +70,20 @@ const validateEventPayload = (eventType, payload) => {
             typeof payload.issue.title !== "string"
         ) {
             throw new Error("Invalid GitHub issue payload.");
+        }
+    }
+    if (eventType === "issue_comment") {
+        if (
+            !payload.issue ||
+            typeof payload.issue !== "object" ||
+            !isValidGitHubId(payload.issue.id) ||
+            !Number.isInteger(payload.issue.number) ||
+            payload.issue.number <= 0 ||
+            !payload.comment ||
+            typeof payload.comment !== "object" ||
+            !isValidGitHubId(payload.comment.id)
+        ) {
+            throw new Error("Invalid GitHub issue comment payload.");
         }
     }
 

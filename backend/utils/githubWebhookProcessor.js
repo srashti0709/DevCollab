@@ -26,19 +26,28 @@ const toBigInt = (value) => {
 
 const getContributorId = async (sender) => {
     const githubUserId = toBigInt(sender?.id);
+    const githubUsername = sender?.login;
 
-    if (!githubUserId) {
+    if (!githubUserId || !githubUsername) {
         return null;
     }
 
-    const contributor = await prisma.contributor.findUnique({
+    const contributor = await prisma.contributor.upsert({
         where: { githubUserId },
+        create: {
+            githubUserId,
+            githubUsername,
+            avatarUrl: sender.avatar_url ?? null,
+        },
+        update: {
+            githubUsername,
+            avatarUrl: sender.avatar_url ?? null,
+        },
         select: { id: true },
     });
 
-    return contributor?.id ?? null;
+    return contributor.id;
 };
-
 const processRepositoryEvent = async (repository, payload) => {
     const data = payload.repository;
 
@@ -70,16 +79,11 @@ const processRepositoryEvent = async (repository, payload) => {
     });
 };
 
-const processIssueEvent = async ({
-    repository,
-    payload,
-    deliveryId,
-}) => {
-    const issue = payload.issue;
+const upsertGitHubIssue = async ({ repository, issue }) => {
     const githubIssueId = toBigInt(issue.id);
 
     if (!githubIssueId || issue.pull_request) {
-        return;
+        return null;
     }
 
     const existing = await prisma.issue.findUnique({
@@ -88,12 +92,12 @@ const processIssueEvent = async ({
     });
 
     if (existing && existing.repositoryId !== repository.id) {
-        return;
+        return null;
     }
 
     const isClosed = issue.state === "closed";
 
-    const savedIssue = await prisma.issue.upsert({
+    return prisma.issue.upsert({
         where: { githubIssueId },
         create: {
             githubIssueId,
@@ -118,6 +122,19 @@ const processIssueEvent = async ({
                 : null,
         },
     });
+};
+
+const processIssueEvent = async ({
+    repository,
+    payload,
+    deliveryId,
+}) => {
+    const issue = payload.issue;
+    const savedIssue = await upsertGitHubIssue({ repository, issue });
+
+    if (!savedIssue) {
+        return;
+    }
 
     const eventTypes = {
         opened: "issues.opened",
@@ -236,7 +253,71 @@ const processPullRequestEvent = async ({
         skipDuplicates: true,
     });
 };
+const processIssueCommentEvent = async ({
+    repository,
+    payload,
+    deliveryId,
+}) => {
+    const issue = payload.issue;
+    const comment = payload.comment;
 
+    const eventTypes = {
+        created: "issue_comment.created",
+        edited: "issue_comment.edited",
+        deleted: "issue_comment.deleted",
+    };
+
+    const eventType = eventTypes[payload.action];
+
+    if (!eventType) {
+        return;
+    }
+
+    let issueId = null;
+    let pullRequestId = null;
+
+    if (issue.pull_request) {
+        const pullRequest = await prisma.pullRequest.findFirst({
+            where: {
+                repositoryId: repository.id,
+                prNumber: issue.number,
+            },
+            select: { id: true },
+        });
+
+        pullRequestId = pullRequest?.id ?? null;
+    } else {
+        const savedIssue = await upsertGitHubIssue({
+            repository,
+            issue,
+        });
+
+        issueId = savedIssue?.id ?? null;
+    }
+
+    if (!issueId && !pullRequestId) {
+        return;
+    }
+
+    const contributorId = await getContributorId(payload.sender);
+
+    await prisma.contributionEvent.createMany({
+        data: [{
+            repositoryId: repository.id,
+            contributorId,
+            eventType,
+            githubEventId: deliveryId,
+            issueId,
+            pullRequestId,
+            occurredAt: new Date(
+                comment.updated_at ||
+                comment.created_at ||
+                Date.now()
+            ),
+        }],
+        skipDuplicates: true,
+    });
+};
 export const processGitHubWebhookEvent = async ({
     eventType,
     deliveryId,
@@ -285,8 +366,16 @@ export const processGitHubWebhookEvent = async ({
             deliveryId,
         });
     }
+
     if (eventType === "pull_request") {
         await processPullRequestEvent({ repository, payload, deliveryId });
+    }
+    if (eventType === "issue_comment") {
+        await processIssueCommentEvent({
+            repository,
+            payload,
+            deliveryId,
+        });
     }
 
     await prisma.repository.update({
